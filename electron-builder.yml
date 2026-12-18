@@ -1,0 +1,26 @@
+appId: com.pigcode.videoflow
+productName: VideoFlow
+copyright: Copyright © 2026 pigcode
+npmRebuild: true
+asar: true
+asarUnpack:
+  - '**/*.node'
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - resources/**/*
+  - package.json
+  - LICENSE
+mac:
+  category: public.app-category.video
+  target:
+    - dir
+    - dmg
+win:
+  target:
+    - nsis
+linux:
+  target:
+    - AppImage
