@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import {editCharacters,assertUniqueNames,verifyProfile} from './identity';
+import {castSchema,normalName,namesFor} from '@shared/identity';
 import { createReadStream, existsSync, lstatSync, realpathSync } from 'node:fs';
 import {
   copyFile,
@@ -739,7 +741,14 @@ export class StudioStore {
       readJsonFile<SeriesRecord>(join(root, 'series.json')),
       this.listEntities(seriesId), this.readBible(seriesId),
     ]);
-    return { seriesLock: series.consistencyLock, entities, bible };
+    const identityErrors:Record<string,string>={};
+    for(const role of entities.filter(e=>e.identity)){
+      for(const part of ['face','voice'] as const)try{await verifyProfile(root,role,[part])}catch(e){
+        identityErrors[role.name+'.'+part]=e instanceof Error?e.message:'角色参考失效';
+      }
+    }
+    return { seriesLock: series.consistencyLock, entities, bible, identityErrors:Object.keys(identityErrors).length?identityErrors:undefined } as
+      {seriesLock:typeof series.consistencyLock;entities:StoryEntity[];bible:string;identityErrors?:Record<string,string>};
   }
 
   async listEntities(seriesId: string): Promise<StoryEntity[]> {
@@ -752,12 +761,32 @@ export class StudioStore {
     return (await this.readEntitiesDoc(root)).batches;
   }
 
+  async editCharacters(seriesId:string,changes:unknown){
+    return this.withSeriesLock(seriesId,async()=>{
+      const root=this.requireSeriesRoot(seriesId);
+      const next=await editCharacters(root,await this.readEntitiesDoc(root),changes);
+      await writeJsonAtomic(join(root,'library','entities.json'),next);
+      return next;
+    })
+  }
+
   async mutateEntity(seriesId: string, op: EntityMutationOp): Promise<EntitiesDocument> {
     return this.withSeriesLock(seriesId, async () => {
       const root = this.requireSeriesRoot(seriesId);
       const doc = await this.readEntitiesDoc(root);
       const now = new Date().toISOString();
 
+      const protectedId=op.type==='upsert'?op.entity.id:op.entityId;
+      const prevRole=doc.entities.find(e=>e.id===protectedId);
+      if(prevRole?.identity)throw Error(prevRole.name+' 的角色档案已锁定，请在共享库解锁后再改动');
+      if(op.type==='upsert'){
+        if(op.entity.identity||op.entity.identityVersion!==undefined)throw Error('请通过共享库管理角色锁定版本');
+        if(op.entity.kind==='Character'){
+          const aliases=op.entity.aliases??prevRole?.aliases??[];
+          if(!Array.isArray(aliases)||aliases.some(a=>typeof a!=='string'||!a.trim()))throw Error('别名无效');
+          assertUniqueNames(doc.entities,{...op.entity,id:op.entity.id??'',aliases} as StoryEntity)
+        }
+      }
       switch (op.type) {
         case 'upsert': {
           const existingIdx = op.entity.id
@@ -781,6 +810,7 @@ export class StudioStore {
               id,
               kind: op.entity.kind,
               name: op.entity.name.trim(),
+              aliases:op.entity.aliases,castMode:op.entity.castMode,
               slug: op.entity.slug ?? slugify(op.entity.name, id.slice(0, 8)),
               description: op.entity.description ?? '',
               faceAnchor: op.entity.faceAnchor ?? null,
@@ -985,7 +1015,15 @@ export class StudioStore {
     const profile = await readJsonFile<Record<string, unknown>>(profilePath);
     const name = typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : basename(charDir);
     const slug = slugify(typeof profile.id === 'string' ? profile.id : name, 'char');
-    const destDir = join(root, 'library', 'cast', slug);
+    const key=normalName(name);
+    const matches=doc.entities.filter(e=>e.kind==='Character'&&(e.slug===slug||normalName(e.name)===key));
+    if(matches.length>1)throw Error(name+' 对应多个档案，请先核对共享库');
+    let entity=matches[0];
+    if(entity&&normalName(entity.name)!==key)throw Error('编号已被其他角色使用，请核对 '+name);
+    if(entity?.identity)return null;
+    if(doc.entities.some(e=>e!==entity&&e.kind==='Character'&&namesFor(e).some(n=>normalName(n)===key)))throw Error('「'+name+'」已作为别名使用');
+    const destDir = resolveAssetAbsPath(root,'library/cast/'+slug);
+    const sourceRoot=realpathSync(charDir);
     await mkdir(destDir, { recursive: true });
     const now = new Date().toISOString();
 
@@ -996,21 +1034,22 @@ export class StudioStore {
       if (!srcPathOrRel || typeof srcPathOrRel !== 'string') {
         return null;
       }
-      const candidate = existsSync(srcPathOrRel)
-        ? srcPathOrRel
-        : join(charDir, basename(srcPathOrRel));
-      if (!existsSync(candidate)) {
-        return null;
-      }
+      const name=basename(srcPathOrRel.replace(/\\/g,'/'));
+      const candidates=[resolve(charDir,srcPathOrRel),join(charDir,subDir,name),join(charDir,name)];
+      const candidate=candidates.find(p=>existsSync(p)&&lstatSync(p).isFile()&&realpathSync(p).startsWith(sourceRoot+sep));
+      if(!candidate)return null;
+      const ext=extname(candidate).toLowerCase();
+      if(!IMAGE_EXTS.has(ext)&&!AUDIO_EXTS.has(ext))return null;
       const targetDir = join(destDir, subDir);
       await mkdir(targetDir, { recursive: true });
-      const fileName = basename(candidate);
-      const dest = join(targetDir, fileName);
-      await copyFile(candidate, dest);
-      return relative(root, dest).replace(/\\/g, '/');
+      let dest=join(targetDir,basename(candidate));
+      if(existsSync(dest)&&await sha256File(candidate)!==await sha256File(dest)){
+        dest=join(targetDir,(await sha256File(candidate))+ext);
+      }
+      if(!existsSync(dest))await copyFile(candidate,dest);
+      return relative(root,dest).replace(/\\/g,'/');
     };
 
-    let entity = doc.entities.find((e) => e.slug === slug);
     if (!entity) {
       entity = {
         id: uuidv7(),
@@ -1031,7 +1070,21 @@ export class StudioStore {
       doc.entities.push(entity);
     }
 
+    if(!entity.description&&typeof profile.role==='string')entity.description=profile.role;
+    if(!entity.faceAnchor&&typeof profile.face_anchor==='string')entity.faceAnchor=profile.face_anchor;
+    if(!entity.voiceTarget&&typeof profile.voice_target==='string')entity.voiceTarget=profile.voice_target;
+    if(!entity.wardrobe?.length&&Array.isArray(profile.wardrobe_rotation))entity.wardrobe=profile.wardrobe_rotation.filter((v):v is string=>typeof v==='string');
+    const aliases=[profile.nickname,...(Array.isArray(profile.aliases)?profile.aliases:[])];
+    for(const raw of aliases){
+      if(typeof raw!=='string'||!raw.trim())continue;
+      if(namesFor(entity).some(a=>normalName(a)===normalName(raw)))continue;
+      entity.aliases=[...(entity.aliases??[]),raw.trim()];
+    }
+    if(!entity.castMode&&profile.status==='voice_locked_offscreen')entity.castMode='voice';
+    assertUniqueNames(doc.entities,entity);
     const pushImage = (relPath: string, role: EntityImageRole, label: string): void => {
+      if(!IMAGE_EXTS.has(extname(relPath).toLowerCase()))throw Error(name+' 的参考图格式不正确');
+      if(role==='Primary'&&entity!.images.some(i=>i.role==='Primary'&&i.assetPath!==relPath))role='Candidate';
       if (!entity!.images.some((i) => i.assetPath === relPath)) {
         entity!.images.push({
           id: uuidv7(),
@@ -1103,6 +1156,7 @@ export class StudioStore {
       typeof profile.voice_ref === 'string' ? profile.voice_ref : join(charDir, 'voice_ref.wav'),
       '',
     );
+    if(voiceRel&&!AUDIO_EXTS.has(extname(voiceRel).toLowerCase()))throw Error(name+' 的默认声线无效');
     if (voiceRel && !entity.voiceAnchors.some((v) => v.assetPath === voiceRel)) {
       const hasDefault = entity.voiceAnchors.some((v) => v.isDefault);
       entity.voiceAnchors.push({
@@ -1204,7 +1258,8 @@ export class StudioStore {
         }
       }
 
-      doc.batches.unshift(batch);
+      if(!batch.items.length&&!importedEntities.length)return {batch,importedEntities};
+      if(batch.items.length)doc.batches.unshift(batch);
       doc.updatedAt = now;
       await writeJsonAtomic(join(root, 'library', 'entities.json'), doc);
       return { batch, importedEntities };
@@ -1701,6 +1756,7 @@ export class StudioStore {
               textContent: op.node.textContent,
               outputPath: op.node.outputPath ?? null,
               entityIds: op.node.entityIds ?? [],
+              ...(op.node.characterCast!=null?{characterCast:castSchema.parse(op.node.characterCast)}:{}),
               compute: op.node.compute,
               consistencyLock: op.node.consistencyLock ?? null,
               video: isVideo
@@ -1809,6 +1865,7 @@ export class StudioStore {
             if (patch.textContent !== undefined) node.textContent = patch.textContent;
             if (patch.outputPath !== undefined) node.outputPath = patch.outputPath;
             if (patch.entityIds !== undefined) node.entityIds = patch.entityIds;
+            if (patch.characterCast!==undefined)node.characterCast=patch.characterCast===null?null:castSchema.parse(patch.characterCast);
             if (patch.consistencyLock !== undefined) node.consistencyLock = patch.consistencyLock;
             if (patch.compute !== undefined) node.compute = patch.compute;
             if (patch.video !== undefined) {
@@ -1861,6 +1918,7 @@ export class StudioStore {
               patch.textContent !== undefined ||
               patch.outputPath !== undefined ||
               patch.entityIds !== undefined ||
+              patch.characterCast !== undefined ||
               patch.consistencyLock !== undefined ||
               patch.video !== undefined ||
               patch.compute !== undefined ||
@@ -2239,7 +2297,7 @@ export class StudioStore {
     take: NodeTake,
     selectByDefault = true,
     canvasId = 'main',
-    edit?:{expectedRevision:string;original?:NodeTake},
+    edit?:{expectedRevision:string;original?:NodeTake;characterCast?:CanvasNode['characterCast']},
   ): Promise<{ canvas: CanvasDocument; episode: EpisodeRecord; skippedDuplicate: boolean }> {
     assertSafeEpisodeId(episodeId);
     return this.withSeriesLock(seriesId, async () => {
@@ -2266,6 +2324,7 @@ export class StudioStore {
         return { canvas, episode, skippedDuplicate: true };
       }
 
+      if (edit?.characterCast&&node.kind==='Image')node.characterCast=castSchema.parse(edit.characterCast);
       if (edit) propagateStale(canvas, [node.id], `上游镜头「${node.title}」更换了画面`);
       node.takes.push(take);
       if (selectByDefault || !node.selectedTakeId) {
@@ -2476,6 +2535,11 @@ export class StudioStore {
             }
           }
           node.entityIds = (node.entityIds ?? []).filter((id) => validToEntityIds.has(id));
+          if (node.characterCast?.length && node.characterCast.some(v=>!validToEntityIds.has(v.entityId))) {
+            // Keep unresolved IDs so preflight cannot silently cast a different person after moving a scene.
+            node.stale=true;
+            node.staleReason='请在目标系列重新选择本镜角色';
+          }
         }
 
         await mkdir(dirname(destEpDir), { recursive: true });

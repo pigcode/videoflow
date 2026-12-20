@@ -90,7 +90,23 @@ export function blockFor(record: TransferRecord, shot: ShotFiles, tracks: Contro
     createdAt: record.createdAt,
   });
   const control = (k: keyof ShotFiles['clips']) => relative('inputs/' + shot.clips[k]);
+  const pinned = scene.actors.flatMap((a) => {
+    const items = (record.assets ?? []).filter((r) => r.actorId === a.id && r.identityVersion);
+    const pin = items[0];
+    if (!pin?.entityId || !pin.identityVersion) return [];
+    const face = items.some((p) => p.kind === 'portrait' && shot.refs.some((x) => x.includes(p.sha256)));
+    const voice = items.some((p) => p.kind === 'voice' && shot.voices.some((x) => x.includes(p.sha256)));
+    if (!face && !voice) return [];
+    return [
+      {
+        entityId: pin.entityId,
+        version: pin.identityVersion,
+        use: face ? (voice ? ('both' as const) : ('face' as const)) : ('voice' as const),
+      },
+    ];
+  });
   plan.control = {
+    ...(record.assets?.some((r) => r.identityVersion) ? { cast: pinned } : {}),
     release: record.id,
     shot: shot.key,
     length: shot.length,

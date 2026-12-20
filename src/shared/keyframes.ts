@@ -117,6 +117,7 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
   const refs: StillRef[] = [{ kind: 'blocking', label: '白模构图', path: r.path + '/' + shot.still }];
   function reference(kind: 'portrait' | 'outfit' | 'set', label: string, id?: string) {
     const asset = r.assets.find((a) => a.kind === kind && a.actorId === id);
+    if(kind==='portrait'&&asset?.identityVersion&&refs.length>=5&&!refs.some(r=>r.path===asset.path))throw Error('本镜已超过定帧可用的人脸参考位，请拆分镜头');
     if (asset && refs.length < 5 && !refs.some((r) => r.path === asset.path))
       refs.push({ kind, label, path: asset.path });
   }

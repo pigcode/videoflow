@@ -1,4 +1,5 @@
 import { stagingOperations } from './staging-ops';
+import {castSchema} from '@shared/identity';
 import { z } from 'zod';
 import { BRIDGE_LENGTHS } from '@shared/shot-bridge';
 import type { CanvasMutationOp } from '@shared/studio-types';
@@ -40,6 +41,7 @@ const patch = z
     prompt: z.string(),
     title: id,
     textContent: z.string(),
+    characterCast:castSchema.nullable(),
     position: z.object({ x: z.number(), y: z.number() }),
     video,
     shotMeta: z
@@ -142,6 +144,7 @@ export const editOpsSchema = {
           kind: { type: 'string', enum: kinds },
           title: { type: 'string' },
           prompt: { type: 'string' },
+          characterCast:{type:'array',items:{type:'object',description:'entityId, use=face(出镜)/voice(画外音)/both(出镜说话)'}},
           position: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
           video: {
             type: 'object',

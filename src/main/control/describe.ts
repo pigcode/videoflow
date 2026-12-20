@@ -65,6 +65,7 @@ export function describe(
   // Identity first, then wardrobe. Do not fill a hand insert with face refs.
   for (const { actor: a, face } of roles) {
     const portrait = item(a.id, 'portrait');
+    if(face&&portrait?.identityVersion&&refs.length>=8&&!refs.includes(basename(portrait.path)))throw Error('锁定人脸超出本镜可用参考位，请拆分镜头');
     if (face && portrait && refs.length < 8)
       brackets.push(a.name + '的面部仅参考 ' + picture(portrait) + '。');
   }
@@ -79,6 +80,7 @@ export function describe(
         c.start * 24 < shot.offset + shot.length &&
         endOf(c) * 24 > shot.offset,
     );
+    if(voice?.identityVersion&&speaks&&voices.length>=3&&!voices.includes(basename(voice.path)))throw Error('本镜超过三条固定声线，请拆分对白');
     if (voice && speaks && voices.length < 3) {
       const file = basename(voice.path);
       if (!voices.includes(file)) voices.push(file);

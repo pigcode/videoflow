@@ -1,3 +1,6 @@
+import {RoleBindings} from '../identity/RoleBindings';
+import {selectedCast} from '@shared/identity';
+import type {SpaceLaunch} from '@shared/space/types';
 import { frameSlots, frameWorkflow, withVideoMode } from '@shared/frames';
 import { editCanvas, waitForCanvasEdits } from '../../canvas-edits';
 import { useEffect, useRef, useState } from 'react';
@@ -54,6 +57,7 @@ export function NodeInspectorDrawer({
   colabSessions = [],
   embedded = false,
   onToggleColab,
+  onStudioTask,
   onOpenStage3D,
   onOpenContinuity,
   onClose,
@@ -69,6 +73,7 @@ export function NodeInspectorDrawer({
   node: CanvasNode;
   colabSessions?: ColabSessionInfo[];
   embedded?: boolean;
+  onStudioTask?:(s:SpaceLaunch)=>void;
   onToggleColab?: (nodeId: string, action: 'start' | 'stop' | 'run_script') => void;
   onOpenStage3D?: (sceneId: string) => void;
   onOpenContinuity?: () => void;
@@ -140,6 +145,7 @@ export function NodeInspectorDrawer({
     node.id,
     canvasId,
     canvas.revision,
+    detail.entities,
     isVideo,
     node.prompt,
     node.video?.lengthFrames,
@@ -187,6 +193,16 @@ export function NodeInspectorDrawer({
     setUnknownPrompt(null);
     try {
       await waitForCanvasEdits(canvas);
+      if(node.kind==='Image'&&onStudioTask){
+        const pref=await window.videoflow.getSetting<{providerId:string;modelId?:string}>('media.default.Image');
+        const id=node.compute?.providerId||pref?.providerId;
+        if(id?.startsWith('agent:')){
+           const sources=canvas.edges.filter(a=>a.toNodeId===node.id&&a.fromChannel==='Image').map(a=>a.fromNodeId);
+           if(!sources.length&&node.outputPath)sources.push(node.id);
+           const modelId=node.compute?.modelId||(pref?.providerId===id?pref.modelId:undefined);
+           onStudioTask({mode:'image',targetId:node.id,prompt:draftPrompt,sources,route:{instanceId:id.slice(6),modelId:modelId==='@default'?undefined:modelId}});return;
+        }
+      }
       const res = await window.videoflow.runWorkflow(seriesId, episode.id, { canvasId, nodeIds: [node.id], ...opts });
       await onOrdersUpdated();
       if (res.preflightErrors.length > 0) {
@@ -214,6 +230,9 @@ export function NodeInspectorDrawer({
     e.voiceAnchors.map((v) => ({ label: `${e.name} · ${v.label ?? '声线'}`, assetPath: v.assetPath })),
   );
   const lock = node.consistencyLock ?? canvas.consistencyLock ?? detail.series.consistencyLock;
+  const fixedUses=node.shotMeta?.blocking?(preflight?.characterReferences??[]).map(v=>({entityId:v.entityId,use:v.picture?(v.voice?'both' as const:'face' as const):'voice' as const})):
+    selectedCast({...node,prompt:draftPrompt},detail.entities,canvas,detail.series.consistencyLock)
+       .filter(ref=>node.characterCast!=null||detail.entities.find(a=>a.id===ref.entityId)?.identity);
   const customWorkflow = (node.video ?? node.compute)?.customWorkflowJson;
   const activeTake =
     node.takes.find((t) => t.takeId === node.selectedTakeId) ?? node.takes[node.takes.length - 1] ?? null;
@@ -348,6 +367,12 @@ export function NodeInspectorDrawer({
           />
         </div>
 
+        {['Video','Image','Audio'].includes(node.kind)&&!node.stage3d&&<>
+          <RoleBindings seriesId={seriesId} entities={detail.entities} kind={node.kind} value={fixedUses}
+            manual={node.characterCast!=null} staged={!!node.shotMeta?.blocking} change={v=>void updateNode({characterCast:v})}/>
+          {!!preflight?.characterReferences?.length&&<div data-testid="reference-slots" style={{color:'var(--ink-secondary)'}}>{preflight.characterReferences.map(r=>
+           <div key={r.entityId}>{[r.name+' V'+r.version,r.picture?'图 '+r.picture:'',r.voice?'声音 '+r.voice:''].filter(Boolean).join(' · ')}</div>)}</div>}
+        </>}
         {['Video', 'Image', 'Audio'].includes(node.kind) && (
           <details className="rounded-xl border border-[var(--line-default)] p-3">
             <summary className="cursor-pointer font-medium">一致性锁与自定义工作流</summary>
@@ -358,7 +383,7 @@ export function NodeInspectorDrawer({
                     entityIds: lock?.entityIds ?? [], ...lock, bibleIncluded: e.target.checked,
                   } })} /> 引用系列视觉圣经
               </label>
-              {detail.entities.map(entity => (
+              {detail.entities.filter(entity=>!entity.identity).map(entity => (
                 <label key={entity.id} className="flex items-center gap-2">
                   <input type="checkbox" checked={lock?.entityIds.includes(entity.id) ?? false}
                     onChange={e => {

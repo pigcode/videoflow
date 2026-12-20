@@ -3,7 +3,7 @@ import type { FrameScope } from '@shared/keyframes';
 import type { SeriesDetail } from '@shared/studio-types';
 import { nearestRatio, uid } from '@shared/stage-tools';
 import { planShots } from '@shared/control/plan';
-import { actors, inheritStyle } from '@shared/control/reuse';
+import { actors, inheritStyle, transferMatches } from '@shared/control/reuse';
 import { renderControls } from '../workbenches/desk/control/render';
 
 export interface SceneFlow {
@@ -94,6 +94,7 @@ export async function openSequence(
       x.sceneId === sceneId &&
       x.performanceId === scene!.performance!.id &&
       x.signature === sceneSignature &&
+      transferMatches(scene!,detail.entities,x)&&
       x.count === expected &&
       nearestRatio(x.width, x.height) === aspect,
   );

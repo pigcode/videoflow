@@ -522,7 +522,7 @@ export function EpisodeWorkspace({
   return (
     <ReactFlowProvider>
       {lab&&<SpaceLab scope={{seriesId:detail.series.id,episodeId:episode.id,canvasId:canvas.id}}
-        options={lab} nodes={canvas.nodes} roles={detail.entities.filter(e=>e.kind==='Character').map(e=>e.name)}
+        width={episode.master.width} height={episode.master.height} options={lab} nodes={canvas.nodes} characters={detail.entities.filter(e=>e.kind==='Character')}
         close={()=>openLab(undefined)} settings={()=>{openLab(undefined);sessionStorage.setItem('vf.settings.open','agents');onOpenSettings?.()}}
         picture={id=>{void onRefreshEpisodeAndCanvas().then(()=>handleFocusNode(id)).catch(e=>onNotify(String(e)))}}
         opened={(r,play)=>{openLab(undefined);void onRefreshEpisodeAndCanvas().then(()=>{
@@ -1175,7 +1175,7 @@ export function EpisodeWorkspace({
                       </div>
                     </div>
                     <div className="min-h-0 flex-1 overflow-hidden">
-                      <NodeInspectorDrawer
+                      <NodeInspectorDrawer onStudioTask={openLab}
                         detail={detail}
                         episode={episode}
                         canvas={canvas}
@@ -1300,7 +1300,7 @@ export function EpisodeWorkspace({
                     onCanvasRefresh={onRefreshEpisodeAndCanvas}
                   />
                 ) : selectedNode ? (
-                  <NodeInspectorDrawer
+                  <NodeInspectorDrawer onStudioTask={openLab}
                     detail={detail}
                     episode={episode}
                     canvas={canvas}

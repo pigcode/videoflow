@@ -157,7 +157,7 @@ export function registerStudioTools(server: LocalMcpServer, deps: StudioToolsDep
         totalNodes: canvas.nodes.length,
         bibleExcerpt: detail.bibleExcerpt,
         revision: canvas.revision,
-        entities: detail.entities.map((e) => ({ id: e.id, kind: e.kind, name: e.name, slug: e.slug })),
+        entities: detail.entities.map((e) => ({ id: e.id, kind: e.kind, name: e.name, slug: e.slug, aliases:e.aliases, fixed:e.identity?{version:e.identity.version,mode:e.identity.mode,face:!!e.identity.face,voice:!!e.identity.voice}:undefined })),
         totalShots: orderedShots.length,
         shots: orderedShots.slice(offset, offset + limit).map((n) => ({
           id: n.id,

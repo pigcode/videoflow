@@ -427,9 +427,14 @@ export function registerIpcHandlers(deps: IpcDeps) {
 
   // ---- Entities & Casting ----
   ipcMain.handle(IPC.entitiesList, (_e, seriesId: string) => store.listEntities(seriesId));
-  ipcMain.handle(IPC.entitiesMutate, (_e, seriesId: string, op: EntityMutationOp) =>
-    store.mutateEntity(seriesId, op),
-  );
+  ipcMain.handle(IPC.characterEdit,async (_e,seriesId:string,edits:unknown)=>{
+    const doc=await store.editCharacters(seriesId,edits);
+    broadcast(IPC.evCanvasUpdated,{seriesId,kind:'entities'});return doc;
+  });
+  ipcMain.handle(IPC.entitiesMutate, async (_e, seriesId: string, op: EntityMutationOp) => {
+    const doc=await store.mutateEntity(seriesId,op);
+    broadcast(IPC.evCanvasUpdated,{seriesId,kind:'entities'});return doc;
+  });
   ipcMain.handle(IPC.entitiesListBatches, (_e, seriesId: string) => store.listCastBatches(seriesId));
   ipcMain.handle(
     IPC.entitiesImportFolder,

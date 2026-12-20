@@ -26,6 +26,29 @@ import { endpointOnline } from '@shared/compute-status';
 import { colabSessionLabel } from '@shared/studio-types';
 import { ModalShell } from './SeriesModals';
 
+const startInstalled=`# 仅启动本运行时已安装的 ComfyUI，不重新安装或下载权重
+import pathlib, subprocess, sys, time, urllib.request, json
+root = pathlib.Path('/content/ComfyUI')
+def ready():
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=2) as response:
+            return json.load(response).get('system',{}).get('comfyui_version')
+    except (OSError, ValueError):
+        return None
+if not ready():
+    if not (root/'main.py').is_file():
+        raise RuntimeError('请先运行 VideoFlow 配套笔记本的安装单元')
+    with open('/tmp/videoflow-comfy.log','ab') as log:
+        proc = subprocess.Popen([sys.executable,'main.py','--listen','127.0.0.1','--port','8188','--disable-auto-launch'], cwd=root, stdout=log,stderr=subprocess.STDOUT, start_new_session=True)
+    for _ in range(60):
+        if ready() or proc.poll() is not None:
+            break
+        time.sleep(1)
+if not ready():
+    raise RuntimeError('服务尚未就绪，请检查 /tmp/videoflow-comfy.log')
+print('ComfyUI', ready(), '已就绪，回到 VideoFlow 接入网页 GPU')`;
+
+const capability={present:'已找到',missing:'缺少依赖',unknown:'未能核实'};
 export function ColabHubModal({
   providers,
   colabSessions,
@@ -488,6 +511,10 @@ export function ColabHubModal({
               <p className="text-[11px] leading-relaxed" style={{color:'var(--ink-secondary)'}}>
                 在原笔记本启动 ComfyUI（端口 8188），保持连接。此处只连接选中的运行时，释放 GPU 请回到 Colab 网页操作。
               </p>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{color:'var(--ink-muted)'}}>
+                <button type="button" className="vf-btn-dark px-2 py-1" onClick={()=>void navigator.clipboard.writeText(startInstalled).then(()=>setWebStatus('已复制。请在同一个网页运行时的新代码单元中粘贴并执行。')).catch(()=>setWebStatus('无法复制，请使用配套笔记本第 3 单元。'))}>复制启动代码</button>
+                已安装但未运行时，在原笔记本执行。
+              </div>
               {!webSessions.length && <div className="text-[11px]" style={{color:'var(--ink-muted)'}}>
                 {queriedSessions?'未发现网页 GPU。请确认网页与 CLI 登录同一账号，或使用「离线批处理」。':'已在网页分配 GPU 时，点「刷新会话」获取列表。离线打包无需登录。'}
               </div>}
@@ -500,6 +527,12 @@ export function ColabHubModal({
                       <span className="font-medium">{s.gpu}</span>
                       <span className="text-[11px]">{s.forwardedUrl?'已连接':s.error?'请刷新':'已分配'}</span>
                     </div>
+                    {s.forwardedUrl&&s.webComfy&&<div data-testid="web-readiness" className="space-y-1 text-[11px]" style={{color:'var(--ink-secondary)'}}>
+                      <div>ComfyUI {s.webComfy.version} · 连接时运行 {s.webComfy.running} · 等待 {s.webComfy.pending}</div>
+                      <div>H3 多参考 {capability[s.webComfy.reference]} · 深度与姿态 {capability[s.webComfy.control]}</div>
+                      {s.webComfy.missing.some(v=>v.includes('fun_controlnet'))&&<div style={{color:'var(--warn,#be8634)'}}>需要白模控制时，请开启 INCLUDE_CONTROLNET 并运行权重下载单元。</div>}
+                      {!!s.webComfy.missing.length&&<details><summary className="cursor-pointer">缺少的默认文件或节点 · {s.webComfy.missing.length}</summary>{s.webComfy.missing.map(n=><div key={n} className="break-all">{n}</div>)}</details>}
+                    </div>}
                     <span className="font-mono text-[10px]" style={{color:'var(--ink-muted)'}}>{s.raw}{s.forwardedUrl ? ' · '+s.forwardedUrl:''}</span>
                   </div>
                   <button type="button" disabled={busyKey!==null || (!s.forwardedUrl && (!detection?.sshInstalled || !!s.error))}

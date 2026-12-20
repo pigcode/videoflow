@@ -73,6 +73,7 @@ function approvalInputs(n: CanvasNode, canvas: CanvasDocument) {
     prompt: n.prompt,
     dialogue: n.shotMeta?.dialogue,
     entityIds: n.entityIds,
+    ...(n.characterCast!=null?{characterCast:n.characterCast}:{}),
     lock: n.consistencyLock ?? canvas.consistencyLock,
     style: n.stylePresets,
     mode: v?.mode,
@@ -286,6 +287,7 @@ export function assessShot(
 ): ShotAssessment {
   const plan = n.shotMeta?.blocking;
   const result = plan ? restrictions(n, plan, canvas, root) : { errors: [], notes: [] };
+  if(plan&&context)result.errors.push(...(castBindings(n,canvas,context).errors??[]));
   const keyframe = checkEntry(
     n.review?.keyframe,
     reviewKey(n, canvas, root, 'keyframe', context),
@@ -356,7 +358,7 @@ export function gateForGeneration(
   root: string,
   context?: CastContext,
 ): string[] {
-  const errors: string[] = [];
+  const errors: string[] = n.shotMeta?.blocking?[]:[...(castBindings(n,canvas,context).errors??[])];
   const plan = n.shotMeta?.blocking;
   if (plan) {
     if (!planSchema.safeParse(plan).success) return ['分镜调度数据无效'];

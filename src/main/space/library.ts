@@ -1,3 +1,4 @@
+import {findCharacter,identityMode} from '@shared/identity';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -201,9 +202,10 @@ export class SpaceLibrary {
     const roles = (await this.store.listEntities(q.seriesId)).filter((v) => v.kind === 'Character');
     for (const s of seats)
       if (s.owner) {
-        const entity = roles.find((v) => v.name === s.owner);
-        s.entityId = entity?.id;
-        s.wardrobe = costume(s, entity?.description || '');
+        const entity=findCharacter(roles,s.owner);
+        if(entity)s.owner=entity.name;
+        s.entityId=entity?.id;
+        s.wardrobe=costume(s,[entity?.faceAnchor,entity?.wardrobe?.[0],entity?.description].filter(Boolean).join(' '));
       }
     return floorSchema.parse({ survey, seats, photos: q.photos, agent, model, description: q.description });
   }
@@ -215,12 +217,14 @@ export class SpaceLibrary {
     if (issues.length) throw Error(issues.join('，'));
     const catalog = (await this.store.listEntities(q.seriesId)).filter((v) => v.kind === 'Character');
     for (const a of draft.seats) {
-      const actor =
-        catalog.find((x) => x.name === a.owner && x.id === a.entityId) ??
-        catalog.find((x) => x.name === a.owner);
+      const actor=a.owner?findCharacter(catalog,a.owner):undefined;
+      if(actor&&identityMode(actor)==='voice')throw Error(actor.name+' 为仅声音角色，不可分配实体工位');
+      if(actor)a.owner=actor.name;
       a.entityId = actor?.id;
       if (a.owner && !a.wardrobe) a.wardrobe = costume(a, actor?.description);
     }
+    const checked=validateFloor(draft);
+    if(checked.length)throw Error(checked.join('，'));
     return this.store.withSeriesLock(q.seriesId, async () => {
       await verifyPhotos(root, draft.photos);
       const parent = q.parent ? await readFloor(root, q.parent.id, q.parent.version) : undefined;
@@ -319,7 +323,12 @@ export class SpaceLibrary {
     const floor = await readFloor(root, q.floorId, q.version);
     const occupied = floor.seats.filter((a) => a.owner);
     if (occupied.length < 2) throw Error('请先绑定至少两名演员');
-    const instruction = [q.script, q.from ? '指定到访席位 ' + q.from : '', q.to ? '指定留守席位 ' + q.to : '']
+    const characters=await this.store.listEntities(q.seriesId);
+    const aliases=occupied.flatMap(a=>{
+      const role=findCharacter(characters,a.entityId??a.owner);
+      return role?.aliases?.length?[a.id+' '+role.name+' 也称 '+role.aliases.join('、')]:[];
+    });
+    const instruction = [q.script,...aliases, q.from ? '指定到访席位 ' + q.from : '', q.to ? '指定留守席位 ' + q.to : '']
       .filter(Boolean)
       .join('\n');
     const response = await this.director.focused(

@@ -1,3 +1,4 @@
+import {castBindings,roleSignature} from '../continuity/casting';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -369,7 +370,9 @@ export class OrderManager extends EventEmitter {
       // Existing staged clips can be redone only by choosing them explicitly.
       if(opts.all&&(source.shotMeta?.blocking||source.takes.every(t=>t.origin==='ManualImport'||t.origin==='LocalEdit'))&&selectedVideo(source))continue;
       const gate = gateForGeneration(source,canvas,seriesRoot,context);
-      if(replay&&source.shotMeta?.blocking){
+      const fixedCast=castBindings(source,canvas,context).pins??[];
+      const castKey=roleSignature(fixedCast);
+      if(replay&&(source.shotMeta?.blocking||fixedCast.length)){
         const original=resolveNodeInputs(source,canvas,context);
         const current=source.video!;
         const shape=h3Dimensions(current.width,current.height,current.lengthFrames,current.fps);
@@ -552,6 +555,24 @@ export class OrderManager extends EventEmitter {
         fail('该模型需要在节点属性中配置对应的 ComfyUI API 工作流');
         continue;
       }
+      if(fixedCast.length){
+        const requireVoice=fixedCast.some(r=>r.voice);
+        const requireFace=fixedCast.some(r=>r.image);
+        if(requireVoice){
+          const single=provider.kind==='wavespeed'||provider.kind==='fal';
+          if(!(builtinH3&&!frameMode)&&!(single&&resolved.refAudios.length===1)){
+            fail('当前接口不能按所选角色传递声线样本，请选择 H3 多参考、支持声音参考的接口或改选仅人脸');
+            continue;
+          }
+        }
+        if(requireFace&&!builtinH3){
+          const multi=provider.kind==='gemini'||provider.kind==='openai_compat';
+          if(workflow||(!multi&&(resolved.refImages.length>1||!!resolved.firstFrame))||provider.kind==='openai_compat'&&!!resolved.firstFrame){
+            fail('该接口无法传递全部已锁定的参考图，请使用支持多图的 Agent 或多参考模式');
+            continue;
+          }
+        }
+      }
       if (builtinH3 && !frameMode && resolved.refAudios.length > 3) {
         fail('H3 最多同时使用三条声线，请移除多余的参考音频');
         continue;
@@ -650,6 +671,7 @@ export class OrderManager extends EventEmitter {
         const payload = {
           canvasId,
           dispatchStarted: false,
+          ...(castKey?{castKey}:{}),
           ...(source.shotMeta?.blocking?{approvedLayout:source.review?.keyframe?.key}:{}),
           modality,
           mode,
@@ -774,6 +796,10 @@ export class OrderManager extends EventEmitter {
       const checkedContext = await this.store.generationContext(seriesId);
       for (const order of planned) {
         const source = current.nodes.find((n) => n.id === order.nodeId);
+        if(source){
+          const check=castBindings(source,current,checkedContext);
+          if(check.errors?.length||roleSignature(check.pins??[])!==order.payload.castKey)throw Error('审批期间角色档案已变化，请核对后重新生成');
+        }
         if (source?.shotMeta?.blocking) {
           const gate = gateForGeneration(source, current, seriesRoot, checkedContext);
           if (gate.length) throw new Error(gate.join('；'));
@@ -1035,6 +1061,15 @@ export class OrderManager extends EventEmitter {
       const ctx = await this.providers.buildContext(provider, endpoint);
       if (this.stopped || this.db.getOrder(order.orderId)?.status === 'Canceled') return;
       const p = order.payload;
+      if(typeof p.castKey==='string'){
+        const doc=await this.store.getCanvas(order.seriesId,order.episodeId,orderCanvasId(order));
+        const node=doc.nodes.find(n=>n.id===order.nodeId);
+        const current=node&&castBindings(node,doc,await this.store.generationContext(order.seriesId));
+        if(this.stopped||this.db.getOrder(order.orderId)?.status!=='Prepared')return;
+        if(!current||current.errors?.length||roleSignature(current.pins??[])!==p.castKey){
+          this.failOrder(order,'排队期间人脸或声线发生变化，请核对后重新提交','dependency');return;
+        }
+      }
       if (typeof p.approvedLayout === 'string') {
         const current = await this.store.getCanvas(order.seriesId, order.episodeId, orderCanvasId(order));
         const shot = current.nodes.find((n) => n.id === order.nodeId);

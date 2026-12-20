@@ -1,4 +1,5 @@
 import {nativeOptions} from './claude-options';
+import {roleHeader} from '@shared/identity';
 import {focusedTurn,friendlyAgentError,imageInputs} from './focused';
 import { agentStill } from '../keyframes/agent';
 import type { StillRecipe } from '@shared/keyframes';
@@ -710,6 +711,7 @@ export class DirectorRuntime extends EventEmitter {
       }
       skillPrefix +=
         '遇到连续对话或多机位调度，用 studio_get_context 查本画布的 Stage3D 快照。双人隔桌戏可用 studio_edit_storyboard 单独提交 dialogueStage，其他场景用 buildStage 和 prompt 搭景，排练或白模表演时用 studio_get_node 查片场角色、坐标与道具，单独提交 directPerformance，带 stageNodeId、script 或 scriptNodeId、seconds 和动作 actions。用 move 指定走位终点 to，用 gaze 指定 targetId，用 point、reach、relax 指定 hand，每条都有 actorId、start、duration（秒）。隔桌签字交接可省略 actions 由片场生成成套动作。排演不会提交视频生成任务。已有快照（含 Image 机位图）用 stageShot 安排表演，再用 draftFrame 建定帧草稿。生成前查 studio_get_node 的 assessment。需要人工复核时停在场记，不能代审、绕过审核或把疑点尾帧拿来续拍。非连续拍摄任务按用户要求执行。\n';
+      skillPrefix+='固定角色使用 studio_get_context 的 entities，别名 aliases 对应同一个角色 ID。fixed.mode=voice 只能在画外发声，silent 只引用人脸。媒体节点的 characterCast 可逐镜指定 [{entityId,use}]，use 是 both（出镜说话）、face（仅出镜）或 voice（仅声音）。只按本镜的出镜和对白来选择，不把台词中提到的人物加入画面。若人脸或声音缺失请提示用户在共享库确认，不用临时替身。\n';
       skillPrefix+='已有空间请通过 studio_get_context 查看 spaces（席位元组为编号、主人、x、z），studio_get_node 查看 lockedSpace 与动作。严禁重新布局、挪动桌椅或删除固定对象。可用 studio_edit_storyboard 单独提交 {type:"spaceStage",spaceId,version} 复用已锁定楼层。排演时另传 script 或 scriptNodeId、seconds 和 visit。visit 的 from、to、speaker 为席位编号，approach 为 near 或 far，leave/arrive/reverse 为时长比例（建议 0.15/0.55/0.8），visitorLine、hostLine 为原对白，gesture 为 left/right/none，note 为调度说明。照片建场、定帧、Agent 生图在对应的用户确认界面完成。不要绕开软件用文件命令修改工程。\n';
       const prior = this.db
         .listDirectorEvents(
@@ -729,7 +731,7 @@ export class DirectorRuntime extends EventEmitter {
         writing && this.store.getInboxSeriesId() !== binding.seriesId
           ? await this.store.generationContext(binding.seriesId)
           : undefined;
-      const names = context?.entities.filter((n) => n.kind === 'Character').map((n) => n.name) ?? [];
+      const names = context?.entities.filter((n) => n.kind === 'Character').map(roleHeader) ?? [];
       const bible = writing?.useBible
         ? context?.bible.trim().slice(0, instance.adapterId === localWriter ? 820 : 9000)
         : '';

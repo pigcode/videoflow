@@ -63,7 +63,19 @@ for await (const line of createInterface({ input: process.stdin })) {
     let text;
     if (prompt.includes('result.png')) {
       if (!wd.includes('vf-still-')) throw Error('请在测试隔离目录中执行');
-      copyFileSync(process.argv[prompt.includes('测试回填') ? 3 : 2], join(wd, 'result.png'));
+      if (prompt.includes('固定角色验收')) {
+        if (
+          params.prompt.filter((part) => part.type === 'image').length !== 1 ||
+          !prompt.includes('梁然的脸只参考第 1 张图') ||
+          !prompt.includes('方明只在画外') ||
+          params.prompt.some((part) => part.type === 'audio')
+        )
+          throw Error('人脸参考与画外音分配错误');
+      }
+      copyFileSync(
+        process.argv[prompt.includes('测试回填') || prompt.includes('固定角色验收') ? 3 : 2],
+        join(wd, 'result.png'),
+      );
       text = '已回传';
     } else if (prompt.includes('场景重建师')) {
       if (!params.prompt.some((a) => a.type === 'image')) throw Error('缺少视觉附件');

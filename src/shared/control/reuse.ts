@@ -1,3 +1,4 @@
+import { findCharacter, profilePrompt, identityMode, faceFor, voiceFor } from '../identity';
 import { type Stage3DScene } from '../staging';
 import { type Score, scoreSchema } from '../acting/types';
 import { validatePerformance } from '../acting/score';
@@ -9,25 +10,66 @@ import type { TransferInfo } from './types';
 export function actors(scene: Stage3DScene) {
   return scene.actors.filter((a) => a.kind === 'character' && !a.hidden);
 }
+export function actorRole(actor: { entityId?: string | null; name: string }, entities: StoryEntity[]) {
+  return (
+    entities.find((a) => a.id === actor.entityId && a.kind === 'Character') ??
+    findCharacter(entities, actor.name)
+  );
+}
+export function transferMatches(s: Stage3DScene, entities: StoryEntity[], info: TransferInfo) {
+  const cast = actors(s);
+  return cast.every((a) => {
+    const role = actorRole(a, entities),
+      pin = role?.identity;
+    const bySlot = info.assets.filter((ref) => ref.actorId === a.id);
+    if (!pin) return !role?.identityVersion && !bySlot.some((r) => r.identityVersion);
+    return (
+      pin.mode !== 'voice' &&
+      (['portrait', 'voice'] as const).every((kind) => {
+        const expected = kind === 'portrait' ? pin.face : pin.voice;
+        const item = bySlot.find((ref) => ref.kind === kind);
+        return expected
+          ? item?.sha256 === expected.hash &&
+              item.entityId === role?.id &&
+              item.identityVersion === pin.version
+          : !item;
+      })
+    );
+  });
+}
 export function inheritStyle(s: Stage3DScene, entities: StoryEntity[], info?: TransferInfo): LiveStyle {
   const cast = actors(s).map((a) => {
     const asset = info?.assets.find(
       (x) => x.actorId && (a.entityId ? x.entityId === a.entityId : x.label === a.name),
     );
     const original = info?.style.cast.find((r) => r.actorId === asset?.actorId);
-    if (original) return { ...original, actorId: a.id };
-    const role = entities.find((e) => e.id === a.entityId && e.kind === 'Character');
+    const role = actorRole(a, entities);
+    if (original && !role?.identity && !role?.identityVersion) return { ...original, actorId: a.id };
     const person: Appearance = {
       actorId: a.id,
-      description: role?.description.slice(0, 300) ?? '',
-      portrait: role?.images.find((img) => img.role === 'Primary')?.assetPath,
-      outfit: role?.images.find((img) => img.role === 'Angle' || img.role === 'Sheet')?.assetPath,
-      voice: role?.voiceAnchors.find((v) => v.isDefault)?.assetPath,
+      description: role?.identity ? profilePrompt(role) : (role?.description.slice(0, 300) ?? ''),
+      portrait: role && faceFor(role),
+      outfit:
+        role && identityMode(role) !== 'voice'
+          ? (
+              role.images.find(
+                (img) => img.role === 'Sheet' && /turnaround|三视/.test(img.label ?? img.assetPath),
+              ) ?? role.images.find((img) => img.role === 'Angle' || img.role === 'Sheet')
+            )?.assetPath
+          : undefined,
+      voice: role && voiceFor(role),
     };
     return person;
   });
-  return {cast,set:s.space?.floor.photos[0]?.path??info?.style.set,
-     direction:s.space?'使用同一楼层，同一工位。' +s.space.floor.survey.title+'。固定工位号只用于数据定位，不在画面写编号。':info?.style.direction??''};
+  return {
+    cast,
+    set: s.space?.floor.photos[0]?.path ?? info?.style.set,
+    direction: s.space
+      ? '使用同一楼层，同一工位。' +
+        s.space.floor.survey.title +
+        '。固定工位号只用于数据定位，不在画面写编号。'
+      : (info?.style.direction ?? ''),
+  };
 }
 // Recipients and roles are mapped by stage slot so the same blocking can be
 // reused with new actors. Never carry a different character's signature.

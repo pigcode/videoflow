@@ -1,3 +1,4 @@
+import {checkTransferIdentities} from '../control/library';
 import { z } from 'zod';
 import { parseObject } from '@shared/space/types';
 import type { Route } from '@shared/director-choice';
@@ -92,7 +93,10 @@ export class FrameService {
     const root = this.store.requireSeriesRoot(q.seriesId);
     const r = await release(root, q.release);
     if (r.episodeId !== q.episodeId || r.sceneId !== q.sceneId) throw new Error('请打开对应单集和片场');
-    if (verify) await checkAssets(root, r);
+    if (verify) {
+      await checkTransferIdentities(root,r,await this.store.listEntities(q.seriesId));
+      await checkAssets(root,r);
+    }
     return { root, r };
   }
   async board(q: FrameScope) {

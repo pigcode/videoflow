@@ -128,7 +128,7 @@ function LookAt({ d, actor: a }: { d: Desk; actor: Stage3DActor }) {
 function ObjectFields({ d, actor: a }: { d: Desk; actor: Stage3DActor }) {
   const role = a.kind === 'character';
   const patch = (v: Partial<Stage3DActor>, key?: string) => d.patchActor(a.id, v, key);
-  const available = d.opts.entities?.filter((n) => (role ? n.kind === 'Character' : n.kind !== 'Character'));
+  const available = d.opts.entities?.filter((n) => (role ? n.kind === 'Character'&&(n.identity?.mode??n.castMode)!=='voice' : n.kind !== 'Character'));
   return (
     <>
       <Name label={role ? '名称' : '道具名称'} value={a.name} onSave={(name) => patch({ name })} />

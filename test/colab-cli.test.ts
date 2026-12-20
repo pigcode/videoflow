@@ -1,3 +1,4 @@
+import weights from '../src/main/control/weights.json';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -220,6 +221,11 @@ it('同一机器的 Colab 会话和本地转发只计一次，停机后不显示
 it('网页分配仅接入选中的卡，不新建或释放，握手后清理临时 CLI 配置', async () => {
   const service = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json');
+    if(req.url?.startsWith('/object_info/')){res.end(JSON.stringify({[req.url.split('/').at(-1)!]:{input:{required:{}}}}));return;}
+    if(req.url?.startsWith('/models/')){
+      const group=req.url.split('/').at(-1);
+      res.end(JSON.stringify(group==='model_patches'?[]:weights.filter(v=>v.target.startsWith(group+'/')).map(v=>v.target.split('/')[1])));return;
+    }
     res.end(
       JSON.stringify(
         req.url === '/system_stats'
@@ -268,6 +274,8 @@ it('网页分配仅接入选中的卡，不新建或释放，握手后清理临�
     await expect(runner.startSession({ name, gpu: 'H100' })).rejects.toThrow('网页');
     await expect(runner.stopSession(name)).rejects.toThrow('网页');
     const linked = await runner.startPortForward({ name, localPort: address.port });
+    expect(linked.webComfy).toMatchObject({version:'0.49.0',device:'cuda:0 NVIDIA H100',reference:'present',control:'missing',running:0,pending:0});
+    expect(linked.webComfy?.missing).toEqual([weights.find(r=>r.target.startsWith('model_patches/'))?.target.split('/')[1]]);
     expect(linked).toMatchObject({
       web: true,
       forwardedUrl: 'http://127.0.0.1:' + address.port,

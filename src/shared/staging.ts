@@ -195,6 +195,7 @@ const area = z.object({
 });
 export const planSchema = z.object({
   control:z.object({
+    cast:z.array(z.object({entityId:id,use:z.enum(['both','face','voice']),version:z.number().int().positive()})).max(48).optional(),
     release:id,shot:id,length:z.number().int().positive().optional(),first:z.number().int().nonnegative(),last:z.number().int().positive(),
     moving:z.boolean(),pose:id,depth:id,matte:id,tracks:id,
   }).optional(),

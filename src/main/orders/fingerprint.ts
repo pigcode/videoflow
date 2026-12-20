@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { blockingPrompt } from '@shared/staging';
+import {matchCharacters} from '@shared/identity';
 import { castBindings } from '../continuity/casting';
 import { gateForGeneration } from '../continuity/gate';
 import { stableStringify } from '@shared/ids';
@@ -128,14 +129,25 @@ export function resolveNodeInputs(
   }
   const plan = node.shotMeta?.blocking;
   const cast = castBindings(node, canvas, context);
+  if(!plan&&node.characterCast==null&&context&&cast.pins?.length){
+    const speakers=matchCharacters([node.prompt,node.shotMeta?.dialogue].filter(Boolean).join('\n'),context.entities.filter(e=>!!e.identity))
+      .filter(r=>r.spoken).sort((a,b)=>(a.speechAt??Infinity)-(b.speechAt??Infinity));
+    for(const {entity} of speakers){
+      const sample=cast.pins.find(v=>v.id===entity.id)?.voice;
+      if(sample)pushUnique(refAudios,sample);
+    }
+  }
   for (const { image, voice, name } of cast.refs) {
     if (image) pushUnique(refImages, image, 9);
     if (voice) pushUnique(refAudios, voice);
-    if (plan) {
+    if (plan || cast.pins?.some(v=>v.name===name)) {
       if (image && refImages.includes(image))
         promptParts.push(`${name}的外观参考 <Picture ${refImages.indexOf(image) + 1}>。`);
       if (voice) promptParts.push(`${name}的声音参考 <Audio ${refAudios.indexOf(voice) + 1}>。`);
     }
+  }
+  for(const ref of cast.pins??[]){
+    if(!plan?.control&&ref.offscreen&&node.kind==='Video')promptParts.push(ref.name+'仅作画外音，不安排出镜。');
   }
   if (cast.bible) promptParts.push(cast.bible);
   if (cast.style) promptParts.push(cast.style);
@@ -239,6 +251,12 @@ export function preflightShot(
       }
     }
   }
+  const cast=castBindings(node,canvas,context);
+  if(!canvas)errors.push(...(cast.errors??[]));
+  if(!node.shotMeta?.blocking?.control)for(const ref of cast.pins??[]){
+    if(ref.image&&!resolved.refImages.slice(0,9).includes(ref.image))errors.push(ref.name+' 的人脸参考未进入生成输入，请减少其他参考图');
+    if(ref.voice&&!resolved.refAudios.includes(ref.voice))errors.push(ref.name+' 的声线未进入生成输入');
+  }
   if (canvas) errors.push(...gateForGeneration(node, canvas, seriesRoot, context));
   else if (node.shotMeta?.blocking) errors.push('受管镜头需要在当前画布复核');
   const video = node.video;
@@ -331,8 +349,15 @@ export function preflightShot(
     }
   }
 
+  const characterReferences=cast.pins?.map(p=>{
+    const role=context?.entities.find(a=>a.id===p.id);
+    const control=!!node.shotMeta?.blocking?.control;
+    const media=(list:string[],path?:string,digest?:string)=>!path?undefined:(list.findIndex(a=>control?!!digest&&a.includes(digest):a===path)+1||undefined);
+    return {entityId:p.id,name:p.name,version:p.version!,picture:media(resolved.refImages,p.image,role?.identity?.face?.hash),voice:media(resolved.refAudios,p.voice,role?.identity?.voice?.hash)};
+  });
   return {
     ok: errors.length === 0,
+    ...(characterReferences?.length?{characterReferences}:{}),
     errors,
     warnings,
     suggestedDurationSec,

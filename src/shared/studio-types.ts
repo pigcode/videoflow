@@ -111,7 +111,14 @@ export interface ColabCliDetection {
   installHint: string;
 }
 
+export interface WebComfyInfo{
+ version:string;device:string;running:number;pending:number;
+ reference:'present'|'missing'|'unknown';
+ control:'present'|'missing'|'unknown';
+ missing:string[];
+}
 export interface ColabSessionInfo {
+ webComfy?:WebComfyInfo;
   web?: boolean;
   name: string;
   status: 'stopped' | 'starting' | 'running' | 'error' | 'unknown';
@@ -187,6 +194,10 @@ export interface VoiceAnchor {
 }
 
 export interface StoryEntity {
+  aliases?:string[];
+  castMode?:import('./identity').IdentityMode;
+  identity?:import('./identity').IdentityLock;
+  identityVersion?:number;
   id: string;
   kind: EntityKind;
   name: string;
@@ -335,6 +346,7 @@ export interface VideoNodeParams {
 export type MediaNodeCompute = Pick<VideoNodeParams, 'providerId' | 'modelId' | 'colabSession' | 'customWorkflowJson'>;
 
 export interface CanvasNode {
+  characterCast?:import('./identity').CharacterUse[]|null;
   review?: ContinuityReview;
   compute?: MediaNodeCompute | null;
   id: string;
@@ -811,6 +823,7 @@ export interface MediaProbeInfo {
 }
 
 export interface PreflightResult {
+  characterReferences?:{entityId:string;name:string;version:number;picture?:number;voice?:number}[];
   ok: boolean;
   errors: string[];
   warnings: string[];

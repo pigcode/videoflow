@@ -16,7 +16,9 @@ import {
   Waypoints,
   X,
 } from 'lucide-react';
-import type { AgentInstanceRecord, CanvasNode } from '@shared/studio-types';
+import { RoleBindings } from '../identity/RoleBindings';
+import { imageRoles, imageCastKey, identityMode, matchCharacters, type CharacterUse } from '@shared/identity';
+import type { AgentInstanceRecord, CanvasNode, StoryEntity } from '@shared/studio-types';
 import { createMediaUrl } from '@shared/ids';
 import { defaultRoute, type Route, writerOnly } from '@shared/director-choice';
 import {
@@ -43,7 +45,9 @@ type Props = {
   scope: SpaceScope;
   options: SpaceLaunch;
   nodes: CanvasNode[];
-  roles: string[];
+  characters: StoryEntity[];
+  width: number;
+  height: number;
   close: () => void;
   settings: () => void;
   opened: (res: SpaceResult, play: boolean) => void;
@@ -62,9 +66,21 @@ const numeric = {
   deskDepth: '桌面深',
 };
 const cleanText = (s: string) => s.replace(/^\/(?:空间|工位|还原|建场|生图|出图|图片)\s*/, '');
-export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, opened, picture }: Props) {
+export function SpaceLab({
+  scope: q,
+  options: o,
+  nodes,
+  characters,
+  width,
+  height,
+  close,
+  settings,
+  opened,
+  picture,
+}: Props) {
   const api = window.videoflow,
     img = o.mode === 'image';
+  const roles = characters.filter((a) => identityMode(a) !== 'voice').map((a) => a.name);
   const scripts = nodes.filter((a) => a.kind === 'Script' || a.kind === 'Text'),
     chosenScript = scripts.find((a) => a.id === o.scriptId);
   const sources = nodes.filter(
@@ -78,6 +94,36 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
   const [photos, replace] = useState<SpacePhoto[]>([]);
   const [ref, preview] = useState(0);
   const [description, describe] = useState(img ? cleanText(o.prompt ?? '') : '');
+  const [use, assign] = useState<CharacterUse[] | null | undefined>();
+  const picks = img ? imageRoles(description, characters, target, use) : [];
+  const audioOnly = img
+    ? matchCharacters(
+        description,
+        characters.filter((a) => !!a.identity),
+      )
+        .filter((r) => r.voiceOnly)
+        .map((r) => r.entity.name)
+    : [];
+  const references = new Map<string, { name: string; kind: string }>();
+  if (img) {
+    for (const id of source) {
+      const a = sources.find((n) => n.id === id);
+      const path =
+        a?.kind === 'Video'
+          ? (a.shotMeta?.blocking?.keyframePath ?? a?.shotMeta?.blocking?.snapshotPath)
+          : a?.outputPath;
+      if (path) references.set(path, { name: a!.title, kind: '画布参考' });
+    }
+    for (const x of photos) references.set(x.path, { name: x.name, kind: '本地图片' });
+    for (const pick of picks) {
+      const role = characters.find((r) => r.id === pick.entityId);
+      if (role?.identity?.face)
+        references.set(role.identity.face.path, {
+          name: role.name,
+          kind: '固定人脸 · V' + role.identity.version,
+        });
+    }
+  }
   const [shelf, catalog] = useState<FrozenFloor[]>([]);
   const [draft, show] = useState<FloorDraft>();
   const [locked, seal] = useState<FrozenFloor>();
@@ -100,7 +146,17 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
     [busy, wait] = useState('');
   const [approvals, request] = useState<InteractionRequestEnvelope[]>([]);
   const [aspect, format] = useState<'16:9' | '9:16' | '1:1'>(
-    /竖屏|竖版|9[:：]16/.test(o.prompt || '') ? '9:16' : '16:9',
+    /竖屏|竖版|9[:：]16/.test(o.prompt ?? '')
+      ? '9:16'
+      : /横屏|横版|16[:：]9/.test(o.prompt ?? '')
+        ? '16:9'
+        : /方形|1[:：]1/.test(o.prompt ?? '')
+          ? '1:1'
+          : width < height
+            ? '9:16'
+            : width === height
+              ? '1:1'
+              : '16:9',
   );
   const running = useRef(false);
   const [imageSource, attach] = useState('');
@@ -128,6 +184,30 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
       request([]);
     }
   };
+  function namedSeats(text: string, seats: Seat[]) {
+    const keys = matchCharacters(text, characters)
+      .filter((m) => !m.voiceOnly)
+      .map((m) => m.entity);
+    const cast = keys
+      .map((e) => seats.find((s) => s.entityId === e.id || s.owner === e.name))
+      .filter((s): s is Seat => !!s);
+    return [
+      ...new Set([
+        ...cast,
+        ...seats
+          .filter((s) => s.owner && !characters.some((e) => e.name === s.owner) && text.includes(s.owner))
+          .sort((a, b) => text.indexOf(a.owner) - text.indexOf(b.owner)),
+      ]),
+    ];
+  }
+  function scriptRoles(text: string) {
+    write(text);
+    const list = namedSeats(text, occupied);
+    if (list.length === 2) {
+      visit(list[0].id);
+      meet(list[1].id);
+    }
+  }
   function load(f: FloorDraft, frozen?: FrozenFloor) {
     replace(f.photos);
     preview(0);
@@ -136,9 +216,7 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
     seal(frozen);
     remember(frozen ? { id: frozen.id, version: frozen.version } : undefined);
     const active = f.seats.filter((a) => a.owner);
-    const first = active
-      .filter((a) => script.includes(a.owner))
-      .sort((a, b) => script.indexOf(a.owner) - script.indexOf(b.owner));
+    const first = namedSeats(script, active);
     const a = first[0] ?? active.find((a) => a.side === 'inside') ?? active[0];
     const b =
       first[1] ??
@@ -352,6 +430,8 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
         sources: source,
         aspect,
         targetId: replaceTarget ? target?.id : undefined,
+        characterCast: picks,
+        expectedCast: imageCastKey(picks, characters),
       });
       if (result.notice) tell(result.notice);
       await record(
@@ -434,7 +514,7 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
               <h3>{img ? '图片参考' : '空间参考'}</h3>
               <i />
               <small>
-                {photos.length + (img ? source.length : 0)} / {img ? 8 : 12}
+                {img ? references.size : photos.length} / {img ? 8 : 12}
               </small>
             </div>
             <button className="sp-btn" disabled={!!locked} onClick={() => addPictures()}>
@@ -595,17 +675,36 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
                   查看画布
                 </button>
               </div>
-            ) : img && !photo && source.length ? (
-              <div className="sp-photo-list">
-                {source.map((id) => {
-                  const n = sources.find((n) => n.id === id);
-                  const f =
-                    n?.kind === 'Video'
-                      ? (n.shotMeta?.blocking?.keyframePath ?? n.shotMeta?.blocking?.snapshotPath)
-                      : n?.outputPath;
-                  return f ? <img key={id} src={url(f)} alt={n?.title} /> : null;
-                })}
-              </div>
+            ) : img && references.size ? (
+              <section className="sp-input-preview" data-testid="image-attachment-preview">
+                <div className="sp-line">
+                  <h3>本次发送的参考图</h3>
+                  <i />
+                  <small>
+                    {references.size} 张 · {aspect}
+                  </small>
+                </div>
+                <div className="sp-figures" data-many={references.size > 2}>
+                  {Array.from(references.entries()).map(([file, meta], i) => (
+                    <figure key={file}>
+                      <img src={url(file)} alt={meta.name + ' · ' + meta.kind} />
+                      <figcaption>
+                        <span>{String(i + 1).padStart(2, '0')}</span>
+                        <b>{meta.name}</b>
+                        <i />
+                        {meta.kind}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+                <p>
+                  {references.size > 8
+                    ? '参考图超过 8 张，请减少图片或拆分角色。'
+                    : picks.length
+                      ? '人脸参考跟随共享库。只发送主图，声音样本留在本机。'
+                      : '请核对图片顺序，第一张用于确认主要构图。'}
+                </p>
+              </section>
             ) : view === 'map' && draft ? (
               <Plan
                 draft={draft}
@@ -794,6 +893,15 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
                     ))}
                   </select>
                 </label>
+                <RoleBindings
+                  seriesId={q.seriesId}
+                  kind="Image"
+                  entities={characters}
+                  value={picks}
+                  manual={use != null || (use === undefined && target?.characterCast != null)}
+                  change={assign}
+                />
+                {!!audioOnly.length && <p>{audioOnly.join('、')} 为画外音，本次不发送人脸或声音。</p>}
                 {target && (
                   <label>
                     <input
@@ -810,10 +918,14 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
                     : '生成后保存为独立图片节点。'}
                 </p>
                 <p>
-                  以本机登录交给所选 Agent
-                  的原生生图工具。会发送描述和选中的参考图，可能消耗服务额度。不会自动换服务或提交视频。
+                  使用所选 Agent
+                  的原生生图工具。会发送描述、选中的参考图和上方固定人脸，可能消耗服务额度。不会提交视频。
                 </p>
-                <button className="sp-primary" disabled={!ready || !description.trim()} onClick={image}>
+                <button
+                  className="sp-primary"
+                  disabled={!ready || !description.trim() || references.size > 8}
+                  onClick={image}
+                >
                   确认生成 1 张图片
                 </button>
               </>
@@ -891,7 +1003,7 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
                     onChange={(e) => {
                       const n = scripts.find((x) => x.id === e.target.value);
                       sourceText(n?.id);
-                      if (n) write(n.textContent || n.prompt || '');
+                      if (n) scriptRoles(n.textContent || n.prompt || '');
                     }}
                   >
                     <option value="">临时剧本 · 新增节点</option>
@@ -908,7 +1020,7 @@ export function SpaceLab({ scope: q, options: o, nodes, roles, close, settings, 
                   aria-label="工位对话剧本"
                   value={script}
                   onChange={(e) => {
-                    write(e.target.value);
+                    scriptRoles(e.target.value);
                     sourceText(undefined);
                   }}
                   placeholder="谁到谁的工位，说什么？到访人会起身，留守人原位转身。"

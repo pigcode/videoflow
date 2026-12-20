@@ -1,3 +1,4 @@
+import {matchCharacters,identityMode,findCharacter} from '@shared/identity';
 import { z } from 'zod';
 import type { DirectorRuntime } from './runtime';
 import { type Route, writerOnly } from '@shared/director-choice';
@@ -75,16 +76,17 @@ export async function prepareStage(
   if (!text || !node) throw Error('请先选择本集的剧本或文本节点');
   if (text.length > 18000) throw Error('请按场拆分剧本后再排演');
   const { entities } = await store.getSeriesDetail(s);
-  const mentioned = entities
-    .filter((v) => v.kind === 'Character' && text.includes(v.name))
-    .sort((a, b) => text.indexOf(a.name) - text.indexOf(b.name));
+  const onScreen=entities.filter(x=>x.kind==='Character'&&identityMode(x)!=='voice');
+  const detected=matchCharacters(text,entities);
+  const mentioned=detected.filter(a=>!a.voiceOnly).map(a=>a.entity);
   const actors = mentioned.map((a) => ({ id: a.id, name: a.name }));
   for (const match of text.matchAll(
     /(?:^|[\n。！？）])\s*([\u4e00-\u9fffA-Za-z0-9·]{1,10})\s*[:：]\s*[「“‘"]/g,
   )) {
-    if (!actors.find((a) => a.name === match[1])) actors.push({ id: '', name: match[1] });
+    if (!findCharacter(entities,match[1])&&!actors.find((a) => a.name === match[1])) actors.push({ id: '', name: match[1] });
   }
-  const cast = actors.length ? actors : entities.filter((a) => a.kind === 'Character').slice(0, 2);
+  if(!actors.length&&detected.length)throw Error('剧本只标出了画外音，请指定出镜演员或改用空镜。');
+  const cast = actors.length ? actors : onScreen.slice(0, 2);
   const ep = await store.getEpisode(s, e);
   const id = uid('take');
   const paper = isPaperwork(text);

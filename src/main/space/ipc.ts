@@ -1,3 +1,5 @@
+import { castSchema, imageRoles, imageCastKey, matchCharacters } from '@shared/identity';
+import { resolveCharacterUse, characterNote } from '../continuity/casting';
 import { dialog, ipcMain, nativeImage, type WebContents } from 'electron';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
@@ -36,6 +38,8 @@ const rehearse = scope.extend({
 });
 const draw = scope.extend({
   photos,
+  characterCast: castSchema.optional(),
+  expectedCast: z.string().max(16000).optional(),
   targetId: id.optional(),
   sources: z.array(id).max(8),
   aspect: z.enum(['16:9', '9:16', '1:1']),
@@ -77,7 +81,31 @@ async function createImage(
   if (q.targetId && !target) throw Error('原图片节点已变动，请重新选择或生成独立节点');
   if (target && ['running', 'queued'].includes(target.status))
     throw Error('原节点正在生成，请等待结束或另存新节点');
-  const refs = Array.from(new Set([...files, ...q.photos.map((item) => item.path)]));
+  const context = await store.generationContext(s);
+  const people = context.entities.filter((a) => a.kind === 'Character');
+  const use = imageRoles(q.prompt, people, target, q.characterCast);
+  const signature = imageCastKey(use, people);
+  if (q.expectedCast !== undefined && q.expectedCast !== signature)
+    throw Error('角色版本已变化，请重新核对固定人脸');
+  if (use.some((p) => p.use !== 'face')) throw Error('生图只使用人脸参考，请检查角色选择');
+  const cast = resolveCharacterUse(context, use, 'Image');
+  if (cast.errors.length) throw Error(cast.errors.join('，'));
+  const refs = Array.from(
+    new Set([
+      ...files,
+      ...q.photos.map((item) => item.path),
+      ...cast.refs.flatMap((v) => (v.image ? [v.image] : [])),
+    ]),
+  );
+  const notes = cast.refs.map((v) =>
+    characterNote(people.find((a) => a.id === v.id)!, refs.indexOf(v.image!) + 1),
+  );
+  const outside = matchCharacters(
+    q.prompt,
+    people.filter((a) => a.identity),
+  ).filter((r) => r.voiceOnly && !use.some((p) => p.entityId === r.entity.id));
+  if (outside.length)
+    notes.push(outside.map((r) => r.entity.name).join('、') + '只在画外，画面不得出现其面部或身体。');
   if (refs.length > 8) throw Error('一次最多使用八张参考图');
   const agent = director.listInstances().find((a) => a.instanceId === q.route.instanceId && a.enabled);
   if (!agent) throw Error('请先启用出图 Agent');
@@ -88,7 +116,7 @@ async function createImage(
     name: '画布图片',
     time: 0,
     anchor: 0,
-    prompt: '画幅 ' + q.aspect + '。' + q.prompt,
+    prompt: ['画幅 ' + q.aspect + '。' + q.prompt, ...notes].join('\n'),
     width,
     height,
     detail: '',
@@ -98,6 +126,11 @@ async function createImage(
     model = q.route.modelId === undefined ? (agent.config.defaultModelId ?? null) : q.route.modelId;
   const started = Date.now();
   const hashes = await Promise.all(input.map(sha256File));
+  for (const role of use) {
+    const face = people.find((e) => e.id === role.entityId)?.identity?.face;
+    if (!face || hashes[refs.indexOf(face.path)] !== face.hash)
+      throw Error('固定人脸内容发生变化，未提交出图');
+  }
   const bytes = await director.requestStill(agent, model, recipe, input, signal);
   signal.throwIfAborted();
   const img = checkFrameImage(bytes, inspect, recipe);
@@ -124,7 +157,7 @@ async function createImage(
     durationMs: Date.now() - started,
     costUsd: 0,
     computeUnits: 0,
-    tags: [agent.label],
+    tags: [agent.label, ...cast.refs.map((a) => a.name + ' V' + a.version)],
     origin: 'Online',
     createdAt: new Date().toISOString(),
   };
@@ -135,7 +168,8 @@ async function createImage(
     width: img.width,
     height: img.height,
   };
-  if (target && unchanged && doc.revision === current.revision) {
+  const sameCharacters = signature === imageCastKey(use, await store.listEntities(s));
+  if (target && unchanged && sameCharacters && doc.revision === current.revision) {
     const old =
       target.outputPath && !target.takes.length
         ? await sha256File(abs(root, target.outputPath)).catch(() => null)
@@ -159,6 +193,7 @@ async function createImage(
     if (!target.outputPath || target.takes.length || original) {
       const saved = await store.appendTake(s, e, target.id, take, true, c, {
         expectedRevision: doc.revision,
+        ...(q.characterCast !== undefined || use.length ? { characterCast: use } : {}),
         original,
       });
       if (saved.skippedDuplicate) throw Error('Agent 返回了已有版本，已保留原图。');
@@ -186,6 +221,7 @@ async function createImage(
           title: agent.label + ' · ' + q.prompt.slice(0, 32),
           position,
           outputPath: out,
+          ...(q.characterCast !== undefined || use.length ? { characterCast: use } : {}),
           prompt: q.prompt,
           takes: [take],
           selectedTakeId: take.takeId,

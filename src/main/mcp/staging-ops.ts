@@ -1,3 +1,4 @@
+import {identityMode,findCharacter} from '@shared/identity';
 import {visitSchema} from '@shared/space/types';
 import {stageForFloor,spaceTake,auditWalk} from '@shared/space/take';
 import {readFloor,verifyBinding} from '../space/library';
@@ -138,13 +139,13 @@ export async function proposeStaging(
     const names =
       op.names ??
       entities
-        .filter((n) => n.kind === 'Character')
+        .filter((n) => n.kind === 'Character'&&identityMode(n)!=='voice')
         .slice(0, 3)
         .map((n) => n.name);
     const roles = names.map((name) => {
-      const matches = entities.filter((n) => n.kind === 'Character' && (n.id === name || n.name === name));
-      if (matches.length > 1) throw new Error('角色重名，请改用实体 ID');
-      return matches[0];
+      const role=findCharacter(entities,name);
+      if(role&&identityMode(role)==='voice')throw Error(name+' 仅作画外音，不能添加为出镜演员');
+      return role;
     });
     if (new Set(names.map((n, i) => roles[i]?.id ?? n)).size !== names.length)
       throw new Error('请指定不同的角色');

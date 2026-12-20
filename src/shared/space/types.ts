@@ -208,6 +208,8 @@ export function parseObject(text: string): unknown {
 }
 
 export interface DirectorImage extends SpaceScope {
+  characterCast?:import('../identity').CharacterUse[];
+  expectedCast?:string;
   route: Route;
   targetId?: string;
   prompt: string;

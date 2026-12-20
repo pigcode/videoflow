@@ -267,6 +267,7 @@ export const IPC = {
   entitiesImportFolder: 'entities:importFolder',
   entitiesSetBatchStatus: 'entities:setBatchStatus',
   entitiesToggleBatchItemStar: 'entities:toggleBatchItemStar',
+  characterEdit:'entities:characterEdit',
   entitiesImportAsset: 'entities:importAsset',
   entitiesPromoteAsset: 'entities:promoteAsset',
   entitiesRecycleTakeToBroll: 'entities:recycleTakeToBroll',
@@ -509,6 +510,7 @@ export interface VideoflowApi {
   applyWorkflowTemplate(seriesId: string, episodeId: string, templateId: string, opts?: { canvasId?: string; offset?: { x: number; y: number } }): Promise<{ episode: EpisodeRecord; canvas: CanvasDocument }>;
   // entities & casting
   listEntities(seriesId: string): Promise<StoryEntity[]>;
+  editCharacters(seriesId:string,edits:import('./identity').CharacterEdit[]):Promise<EntitiesDocument>;
   mutateEntity(seriesId: string, op: EntityMutationOp): Promise<EntitiesDocument>;
   listCastBatches(seriesId: string): Promise<CastBatch[]>;
   importFolderToBatch(seriesId: string, folderPath: string, label?: string): Promise<{ batch: CastBatch; importedEntities: StoryEntity[] }>;

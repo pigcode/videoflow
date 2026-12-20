@@ -148,6 +148,7 @@ export interface ColabCliRunnerOptions {
 }
 
 interface ForwardEntry {
+  webComfy?:ColabSessionInfo['webComfy'];
   child: ChildProcess;
   localPort: number;
   remotePort: number;
@@ -231,6 +232,7 @@ export class ColabCliRunner extends EventEmitter implements ComputeRunner {
     return {
       name,
       ...(isWebSession(name) && { web: true }),
+      ...(fwd?.webComfy?{webComfy:fwd.webComfy}:{}),
       status: partial.status ?? prev?.status ?? 'unknown',
       gpu: partial.gpu ?? prev?.gpu ?? null,
       raw: partial.raw ?? prev?.raw ?? '',
@@ -563,7 +565,7 @@ export class ColabCliRunner extends EventEmitter implements ComputeRunner {
 
     if (isWebSession(safeName)) {
       try {
-        await checkWebComfy(forwardedUrl, () => this.forwards.get(safeName)?.child === child);
+        entry.webComfy=await checkWebComfy(forwardedUrl, () => this.forwards.get(safeName)?.child === child);
       } catch (err) {
         if (this.forwards.get(safeName)?.child === child) await this.stopPortForward(safeName);
         throw err;

@@ -586,3 +586,64 @@
   font-size: 10px;
   color: var(--ink-secondary);
 }
+
+.sp-input-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  min-width: 0;
+}
+.sp-input-preview .sp-figures {
+  flex: 1;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(170px, 1fr);
+  gap: 14px;
+  min-height: 0;
+}
+.sp-input-preview .sp-figures[data-many='true'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+}
+.sp-input-preview figure {
+  margin: 0;
+  background: var(--bg-surface);
+  overflow: hidden;
+  border: 1px solid var(--line-default);
+  min-width: 0;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.sp-input-preview figure img {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  object-fit: contain;
+  background: color-mix(in srgb, #080808 88%, var(--bg-surface));
+}
+.sp-input-preview figcaption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 13px;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  flex: none;
+  white-space: nowrap;
+}
+.sp-input-preview figcaption b {
+  color: var(--ink-primary);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-input-preview figcaption span {
+  font-variant-numeric: tabular-nums;
+  color: var(--sp-accent);
+}
+.sp-input-preview figcaption i {
+  flex: 1;
+}

@@ -8,8 +8,7 @@ import {
   Plus,
   Save,
   Star,
-  Trash2,
-  Volume2,
+
 } from 'lucide-react';
 import { createMediaUrl } from '@shared/ids';
 import type { AssetUsageRecord } from '@shared/ipc';
@@ -17,8 +16,9 @@ import type {
   CastBatch,
   EntityImageRole,
   SeriesDetail,
-  StoryEntity,
+
 } from '@shared/studio-types';
+import {Roster} from './identity/Roster';
 import { ModalShell } from './SeriesModals';
 
 export type AssetSubTab = 'batches' | 'entities' | 'scenes' | 'broll' | 'bible';
@@ -53,8 +53,6 @@ export function CastingGalleryView({
   const [compareOpen, setCompareOpen] = useState(false);
   const [bibleText, setBibleText] = useState('');
   const [bibleSavedMsg, setBibleSavedMsg] = useState<string | null>(null);
-  const [newEntityName, setNewEntityName] = useState('');
-  const [newEntityKind, setNewEntityKind] = useState<'Character' | 'Scene' | 'Prop'>('Character');
   const [bindTarget, setBindTarget] = useState<{ batchId: string; assetPath: string } | null>(null);
   const [bindEntityId, setBindEntityId] = useState('');
   const [bindRole, setBindRole] = useState<EntityImageRole>('Primary');
@@ -107,12 +105,14 @@ export function CastingGalleryView({
   }, [subTab, seriesId, detail.sceneAssets, detail.brollAssets]);
 
   const importFolder = async () => {
+    setStatusMsg(null);
     const dir = await window.videoflow.openDirectory('选择选角候选目录（支持 x4 或含 profile.json 的角色目录）');
     if (!dir) return;
     const res = await window.videoflow.importFolderToBatch(seriesId, dir);
+    if(!res.importedEntities.length&&!res.batch.items.length){setStatusMsg('未新增素材，已锁定的角色保持原样。');return}
     setStatusMsg(
       `已导入批次「${res.batch.label}」：${res.batch.items.length} 张素材${
-        res.importedEntities.length > 0 ? `，自动建档 ${res.importedEntities.length} 个角色` : ''
+        res.importedEntities.length > 0 ? `，补全或新增 ${res.importedEntities.length} 个角色` : ''
       }`,
     );
     await onRefresh();
@@ -144,16 +144,6 @@ export function CastingGalleryView({
     await onRefresh();
   };
 
-  const createEntity = async () => {
-    if (!newEntityName.trim()) return;
-    await window.videoflow.mutateEntity(seriesId, {
-      type: 'upsert',
-      entity: { kind: newEntityKind, name: newEntityName.trim() },
-    });
-    setNewEntityName('');
-    await onRefresh();
-  };
-
   const confirmBind = async () => {
     if (!bindTarget || !bindEntityId) return;
     await window.videoflow.mutateEntity(seriesId, {
@@ -182,7 +172,7 @@ export function CastingGalleryView({
 
   const sectionMeta: Record<AssetSubTab, { title: string; desc: string }> = {
     batches: { title: '选角画廊', desc: '管理多批次角色候选图，支持星标筛选、2×2 对比与绑定定妆照。' },
-    entities: { title: '角色与声线', desc: '跨单集共享的角色、场景与道具档案，统一维护参考图与声线锚点。' },
+    entities: { title: '角色与声线', desc: '为每个角色固定主图、声线和别名。全剧共用，镜头按出镜与发言分别引用。' },
     scenes: { title: '场景底图', desc: '系列共享的场景基准图，可在单集白板中直接拖入或绑定镜头。' },
     broll: { title: '空镜素材', desc: '可跨集复用的空镜视频片段，可从废片 Take 一键沉淀入库。' },
     bible: { title: '视觉圣经', desc: '写入 series-bible.md，导演 AI 每次规划分镜时自动读取。' },
@@ -227,7 +217,7 @@ export function CastingGalleryView({
               {(
                 [
                   ['batches', '选角'],
-                  ['entities', `实体 (${detail.entities.length})`],
+                  ['entities', '角色与道具'],
                   ['scenes', `场景 (${detail.sceneAssets.length})`],
                   ['broll', `空镜 (${detail.brollAssets.length})`],
                   ['bible', '圣经'],
@@ -260,7 +250,7 @@ export function CastingGalleryView({
                 <Maximize2 className="h-3.5 w-3.5" />
                 <span>2×2 对比 ({compareItems.length}/4)</span>
               </button>
-              <button type="button" onClick={() => void importFolder()} className="vf-btn-primary px-3.5 py-1.5">
+              <button type="button" onClick={() => void importFolder().catch(e=>setStatusMsg(String(e)))} className="vf-btn-primary px-3.5 py-1.5">
                 <FolderInput className="h-3.5 w-3.5" />
                 <span>导入文件夹</span>
               </button>
@@ -423,140 +413,7 @@ export function CastingGalleryView({
         </div>
       )}
 
-      {subTab === 'entities' && (
-        <div className="space-y-4">
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-2xl p-3 text-xs"
-            style={{ background: 'var(--bg-surface)', border: '1px solid var(--line-default)' }}
-          >
-            <select
-              value={newEntityKind}
-              onChange={(e) => setNewEntityKind(e.target.value as 'Character' | 'Scene' | 'Prop')}
-              className="vf-select w-24 px-2.5 py-1.5"
-            >
-              <option value="Character">角色</option>
-              <option value="Scene">场景</option>
-              <option value="Prop">道具</option>
-            </select>
-            <input
-              value={newEntityName}
-              onChange={(e) => setNewEntityName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void createEntity();
-              }}
-              placeholder="输入名称（例如：孙磊 / 办公室）"
-              className="vf-input flex-1 px-3 py-1.5"
-            />
-            <button type="button" onClick={() => void createEntity()} className="vf-btn-primary px-3.5 py-1.5">
-              <Plus className="h-3.5 w-3.5" />
-              <span>新增实体</span>
-            </button>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            {detail.entities.map((entity: StoryEntity) => (
-              <div
-                key={entity.id}
-                className="rounded-2xl p-4 text-xs"
-                style={{ background: 'var(--bg-surface)', border: '1px solid var(--line-default)' }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium" style={{ color: 'var(--ink-primary)' }}>
-                        {entity.name}
-                      </span>
-                      <span className="vf-pill text-[10px]">
-                        {entity.kind === 'Character' ? '角色' : entity.kind === 'Scene' ? '场景' : '道具'}
-                      </span>
-                    </div>
-                    {entity.description && (
-                      <p className="mt-1.5 leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
-                        {entity.description}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void window.videoflow
-                        .mutateEntity(seriesId, { type: 'delete', entityId: entity.id })
-                        .then(onRefresh)
-                    }
-                    className="vf-btn-ghost h-7 w-7 shrink-0"
-                    title="删除实体"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {entity.images.length > 0 && (
-                  <div className="mt-3.5 flex flex-wrap gap-2">
-                    {entity.images.map((img) => (
-                      <div
-                        key={img.id}
-                        className="relative h-16 w-24 overflow-hidden rounded-lg"
-                        style={{ background: 'var(--bg-canvas)', border: '1px solid var(--line-subtle)' }}
-                      >
-                        <img
-                          src={createMediaUrl(seriesId, img.assetPath)}
-                          alt={img.label ?? entity.name}
-                          className="h-full w-full object-cover"
-                        />
-                        <span
-                          className="absolute bottom-1 left-1 rounded px-1 py-0.5 text-[9px] font-medium"
-                          style={{
-                            background: 'var(--bg-glass-strong)',
-                            color: 'var(--ink-primary)',
-                            border: '1px solid var(--line-subtle)',
-                          }}
-                        >
-                          {img.role}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {entity.voiceAnchors.length > 0 && (
-                  <div className="mt-3.5 space-y-2 pt-3" style={{ borderTop: '1px solid var(--line-subtle)' }}>
-                    {entity.voiceAnchors.map((v) => (
-                      <div key={v.id} className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
-                          <span className="flex items-center gap-1.5">
-                            <Volume2 className="h-3 w-3" style={{ color: 'var(--port-audio)' }} />
-                            <span>{v.label ?? '声线锚点'}</span>
-                            {v.isDefault && (
-                              <span
-                                className="rounded px-1.5 py-0.5 text-[9px]"
-                                style={{ background: 'var(--ok-soft)', color: 'var(--ok)' }}
-                              >
-                                默认
-                              </span>
-                            )}
-                          </span>
-                          <span className="vf-tabular font-mono" style={{ color: 'var(--ink-muted)' }}>
-                            {v.durationSec.toFixed(1)}s
-                          </span>
-                        </div>
-                        <audio controls src={createMediaUrl(seriesId, v.assetPath)} className="h-7 w-full" />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            {detail.entities.length === 0 && (
-              <div
-                className="col-span-full rounded-2xl border border-dashed px-6 py-12 text-center text-xs"
-                style={{ borderColor: 'var(--line-default)', color: 'var(--ink-muted)' }}
-              >
-                暂无共享实体，先在上方新增角色、场景或道具，或从「选角画廊」批量导入。
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {subTab==='entities'&&<Roster key={seriesId} detail={detail} refresh={onRefresh} importFolder={importFolder} message={setStatusMsg}/>}
 
       {subTab === 'scenes' && (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
@@ -713,7 +570,7 @@ export function CastingGalleryView({
               <button
                 type="button"
                 disabled={!bindEntityId}
-                onClick={() => void confirmBind()}
+                onClick={() => void confirmBind().catch(e=>setStatusMsg(String(e)))}
                 className="vf-btn-primary px-4 py-1.5"
               >
                 确认绑定

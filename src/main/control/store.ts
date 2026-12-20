@@ -20,6 +20,7 @@ import { probeMedia, videoEncoderArgs } from '../media/ffmpeg';
 import { loadStage3DScene } from '../stage3d/service';
 import { jobGraph, documentComposite, dualControl, checkGraph, type Repair } from './graph';
 import { describe } from './describe';
+import {checkTransferIdentities} from './library';
 import {verifyBinding} from '../space/library';
 import { catalog, freezeAssets, infoOf, indexVersion, poseKey, releasePath } from './library';
 import weights from './weights.json';
@@ -211,7 +212,7 @@ export class TransferWriter {
         await mkdir(join(pending, dir));
       verifyBinding(scene);
       const key = poseKey(scene);
-      const { style, assets, source } = await freezeAssets(root, scene, settings.style, pending);
+      const { style, assets, source } = await freezeAssets(root, scene, settings.style, pending,await this.store.listEntities(r.seriesId));
       const [width, height] = renderSize(settings.aspect, settings.density);
       const record: TransferRecord = {
         id,
@@ -319,6 +320,7 @@ export class TransferWriter {
     let moved = false;
     const location = abs(t.root, r.path);
     try {
+      await checkTransferIdentities(t.root,r,await this.store.listEntities(t.request.seriesId));
       const required = weights.filter(
         (x) => !x.path.includes('turbo') || x.path.includes('_' + r.settings.steps + 'step'),
       );

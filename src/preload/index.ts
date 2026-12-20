@@ -59,6 +59,7 @@ const api: VideoflowApi = {
   applyWorkflowTemplate: (seriesId, episodeId, templateId, opts) => ipcRenderer.invoke(IPC.templatesApply, seriesId, episodeId, templateId, opts),
   // entities & casting
   listEntities: (seriesId) => ipcRenderer.invoke(IPC.entitiesList, seriesId),
+  editCharacters:(seriesId,edits)=>ipcRenderer.invoke(IPC.characterEdit,seriesId,edits),
   mutateEntity: (seriesId, op) => ipcRenderer.invoke(IPC.entitiesMutate, seriesId, op),
   listCastBatches: (seriesId) => ipcRenderer.invoke(IPC.entitiesListBatches, seriesId),
   importFolderToBatch: (seriesId, folderPath, label) => ipcRenderer.invoke(IPC.entitiesImportFolder, seriesId, folderPath, label),

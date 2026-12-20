@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { createMediaUrl } from '@shared/ids';
 import { type LiveStyle, planShots, renderSize, type TransferSettings } from '@shared/control/plan';
-import { actors, inheritStyle, restage } from '@shared/control/reuse';
+import { actorRole, actors, inheritStyle, restage } from '@shared/control/reuse';
 import {
   type LibraryResponse,
   type ReviewResult,
@@ -42,17 +42,19 @@ function Asset({
   path,
   slot,
   onPick,
+  fixed,
   clear,
 }: {
   s: string;
   path?: string;
   slot: Slot;
   onPick: () => void;
+  fixed?:boolean;
   clear: () => void;
 }) {
   return (
     <span className="ctl-asset">
-      <button onClick={onPick} title={path || '选择' + slotLabel[slot]}>
+      <button onClick={onPick} disabled={fixed} title={fixed?'跟随共享库锁定版本':path || '选择' + slotLabel[slot]}>
         {path && slot !== 'voice' ? (
           <img src={url(s, path)} alt={slotLabel[slot]} />
         ) : (
@@ -60,7 +62,7 @@ function Asset({
         )}
         {slotLabel[slot]}
       </button>
-      {path && (
+      {path && !fixed && (
         <button className="ctl-clear" title={'移除' + slotLabel[slot]} onClick={clear}>
           <X size={11} />
         </button>
@@ -208,6 +210,7 @@ export function ControlStudio({
     score = scene.performance;
   const people = actors(scene),
     scope = { seriesId: d.s, episodeId: d.e, sceneId: scene.id, canvasId: d.opts.canvasId ?? 'main' };
+  const pinOf=(i:number)=>people[i]?actorRole(people[i],d.opts.entities??[])?.identity:undefined;
   const [catalog, library] = useState(catalog0),
     [chosen, choice] = useState<ReviewResult>();
   const [index, select] = useState(0),
@@ -494,16 +497,21 @@ export function ControlStudio({
           <div className="ctl-grid">
             <aside className="ctl-pane act-scroll">
               <h3>角色与场景</h3>
+              {people.some((_,i)=>pinOf(i))&&<button type="button" className="act-btn" onClick={()=>{
+                const fixed=inheritStyle(scene,d.opts.entities??[]);
+                style({cast:prefs.style.cast.map((v,i)=>pinOf(i)?{...v,voice:fixed.cast[i].voice,portrait:fixed.cast[i].portrait}:v)});
+              }}>重新载入固定角色</button>}
               <p>只参考外观、服装与光线。真人定帧在场记中单独审核。</p>
               {prefs.style.cast.map((actor, i) => (
                 <div key={actor.actorId} className="ctl-bind">
-                  <b>{people[i]?.name}</b>
+                  <b>{people[i]?.name}{pinOf(i)&&' · 已锁定 V'+pinOf(i)?.version}</b>
                   <div className="ctl-row">
                     {(['portrait', 'outfit', 'voice'] as const).map((slot) => (
                       <Asset
                         s={d.s}
                         key={slot}
                         path={actor[slot]}
+                        fixed={!!pinOf(i)&&slot!=='outfit'}
                         slot={slot}
                         onPick={() => choose(slot, i)}
                         clear={() => bind(slot, i)}

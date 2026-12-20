@@ -1,3 +1,7 @@
+import type { StoryEntity } from '@shared/studio-types';
+import { actorRole, actors, transferMatches } from '@shared/control/reuse';
+import { faceFor, voiceFor } from '@shared/identity';
+import { verifyProfile } from '../studio/identity';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, readFile, mkdir, readdir, stat } from 'node:fs/promises';
@@ -17,7 +21,7 @@ export const token = (x: string) => {
 export function poseKey(scene: Stage3DScene) {
   const { actors, lights, camera, cameras, environment, performance } = scene;
   return createHash('sha256')
-    .update(JSON.stringify({ actors, lights, camera, cameras, environment, performance,space:scene.space }))
+    .update(JSON.stringify({ actors, lights, camera, cameras, environment, performance, space: scene.space }))
     .digest('hex');
 }
 export async function vault(
@@ -53,14 +57,57 @@ export async function vault(
   }
   return { kind, label, path: rel, sha256, bytes: st.size };
 }
-export async function freezeAssets(root: string, scene: Stage3DScene, live: LiveStyle, folder: string) {
+export async function checkTransferIdentities(root: string, r: TransferRecord, roles: StoryEntity[]) {
+  if (!transferMatches(r.source, roles, r))
+    throw Error('转绘引用与当前固定人脸或声线不一致，请按最新角色档案重新拆镜');
+  for (const actor of actors(r.source)) {
+    const role = actorRole(actor, roles);
+    if (role?.identity) await verifyProfile(root, role);
+  }
+}
+export async function freezeAssets(
+  root: string,
+  scene: Stage3DScene,
+  live: LiveStyle,
+  folder: string,
+  roles: StoryEntity[] = [],
+) {
   const source = sceneSchema.parse({ ...scene, snapshots: [] });
   const style = structuredClone(live);
   const assets: AssetRef[] = [];
+  for (const actor of actors(source)) {
+    const role = actorRole(actor, roles);
+    if (!role) continue;
+    if (!role.identity && role.identityVersion) throw Error(role.name + ' 已解锁，请重新确认角色档案');
+    if (!role.identity) continue;
+    if (role.identity.mode === 'voice') throw Error(role.name + ' 是仅声音角色，不能作为出镜演员');
+    if (
+      role.identity.mode === 'silent' &&
+      source.performance?.actions.some((a) => a.actorId === actor.id && a.kind === 'speak')
+    )
+      throw Error(role.name + ' 有对白，请先锁定声线');
+    await verifyProfile(root, role);
+    const item = style.cast.find((c) => c.actorId === actor.id);
+    if (!item || item.portrait !== faceFor(role) || item.voice !== voiceFor(role))
+      throw Error(role.name + ' 已锁定，请在角色与场景中重新载入共享库参考');
+    actor.entityId = role.id;
+  }
   async function keep(path: string, kind: AssetRef['kind'], label: string, actorId?: string) {
     const actor = source.actors.find((a) => a.id === actorId);
     const asset = await vault(root, kind, label, path);
-    assets.push({ ...asset, actorId, entityId: actor?.entityId ?? undefined });
+    const profile = actor && roles.find((r) => r.id === actor.entityId)?.identity;
+    if (
+      profile &&
+      (kind === 'portrait' || kind === 'voice') &&
+      asset.sha256 !== (kind === 'portrait' ? profile.face : profile.voice)?.hash
+    )
+      throw Error(actor?.name + ' 的身份参考在归档时发生变化');
+    assets.push({
+      ...asset,
+      actorId,
+      entityId: actor?.entityId ?? undefined,
+      ...(profile ? { identityVersion: profile.version } : {}),
+    });
     if (['portrait', 'voice', 'set', 'outfit'].includes(kind)) {
       const input = join(folder, 'inputs', basename(asset.path));
       if (

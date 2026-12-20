@@ -26,6 +26,7 @@ export interface ShotFiles extends ControlShot {
   repairs: Partial<Record<'hands' | 'face' | 'paper', string>>;
 }
 export interface AssetRef {
+  identityVersion?:number;
   kind: 'outfit' | 'portrait' | 'voice' | 'set' | 'rig' | 'audio' | 'result' | 'setModel' | 'background';
   label: string;
   actorId?: string;
