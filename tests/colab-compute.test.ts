@@ -16,6 +16,11 @@ import {
   withWebConfig,
 } from '../server/colab/colab-web.ts';
 import { registerLocalComputeRoutes } from '../server/colab/routes.ts';
+import {
+  buildRemoteH3DeployPython,
+  selectH3ComponentsForPreset,
+} from '../server/colab/colab-deploy.ts';
+import { tryBuildNativeComfyH3Workflow } from '../server/colab/h3-comfy-workflow.ts';
 import { createServer } from '../server/index.ts';
 import { ProviderService } from '../server/providers/store.ts';
 
@@ -225,5 +230,243 @@ describe('Google Colab GPU compute integration', () => {
     const { url } = await serverHandle.listen(0, '127.0.0.1');
     const liveStatus = await fetch(`${url}/api/colab/status`);
     assert.equal(liveStatus.status, 200);
+  });
+
+  it('builds native ComfyUI 0.49+ MiniMax H3 graphs and handles legacy fallback cleanly', () => {
+    assert.equal(tryBuildNativeComfyH3Workflow(null, {
+      model: 'local/minimax-h3-fl2va',
+      prompt: 'hi',
+      width: 720,
+      height: 1280,
+      frames: 120,
+      fps: 24,
+      seed: 7,
+      refImageNames: [],
+    }), null);
+    assert.equal(tryBuildNativeComfyH3Workflow({ FreeVideoGenerate: {} }, {
+      model: 'local/minimax-h3-fl2va',
+      prompt: 'hi',
+      width: 720,
+      height: 1280,
+      frames: 120,
+      fps: 24,
+      seed: 7,
+      refImageNames: [],
+    }), null);
+
+    const fullObjectInfo: Record<string, unknown> = {
+      CreateVideo: {},
+      SaveVideo: {},
+      MiniMaxH3ImageToVideo: {},
+      MiniMaxH3ReferenceToVideo: {},
+      MiniMaxH3AddGuide: {},
+      UNETLoader: {
+        input: {
+          required: {
+            unet_name: [[
+              'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+              'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+            ]],
+          },
+        },
+      },
+      LoraLoaderModelOnly: {
+        input: {
+          required: {
+            lora_name: [[
+              'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
+              'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors',
+            ]],
+          },
+        },
+      },
+      CLIPLoader: { input: { required: { clip_name: [['qwen3vl_32b_minimax_h3_int8_convrot.safetensors']] } } },
+      VAELoader: {
+        input: {
+          required: {
+            vae_name: [[
+              'minimax_h3_video_vae_int8_convrot.safetensors',
+              'minimax_h3_audio_vae_fp32.safetensors',
+            ]],
+          },
+        },
+      },
+    };
+
+    const fl2v = tryBuildNativeComfyH3Workflow(fullObjectInfo, {
+      model: 'local/minimax-h3-fl2va',
+      prompt: 'Ocean waves at dawn',
+      width: 720,
+      height: 1280,
+      frames: 120,
+      fps: 24,
+      seed: 42,
+      firstFrameName: 'first.png',
+      lastFrameName: 'last.png',
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.ok(fl2v);
+    assert.equal(fl2v['8']?.class_type, 'MiniMaxH3ImageToVideo');
+    assert.equal(fl2v['8']?.inputs.width, 736);
+    assert.equal(fl2v['8']?.inputs.height, 1280);
+    assert.equal(fl2v['8']?.inputs.length, 124);
+    assert.equal(fl2v['3']?.inputs.type, 'minimax');
+    assert.equal(fl2v['12']?.inputs.steps, 8);
+    assert.ok(fl2v['8']?.inputs.first_frame);
+    assert.ok(fl2v['8']?.inputs.last_frame);
+
+    const ref2v = tryBuildNativeComfyH3Workflow(fullObjectInfo, {
+      model: 'local/minimax-h3-ref2va',
+      prompt: 'Character walking through rain',
+      width: 1280,
+      height: 720,
+      frames: 124,
+      fps: 24,
+      seed: 99,
+      refImageNames: ['char_a.png', 'char_b.png'],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(ref2v['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.ok(ref2v['8']?.inputs['ref_images.ref_image_0']);
+    assert.ok(ref2v['8']?.inputs['ref_images.ref_image_1']);
+
+    // Ref2VA-only server falls back cleanly even when caller requests fl2va with first frame
+    const refOnlyInfo = structuredClone(fullObjectInfo);
+    (refOnlyInfo.UNETLoader as { input: { required: { unet_name: string[][] } } }).input.required.unet_name[0] = [
+      'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+    ];
+    const fallback = tryBuildNativeComfyH3Workflow(refOnlyInfo, {
+      model: 'local/minimax-h3-fl2va',
+      prompt: 'First frame guided',
+      width: 768,
+      height: 1344,
+      frames: 124,
+      fps: 24,
+      seed: 1,
+      firstFrameName: 'anchor.png',
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(fallback['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.equal(fallback['110']?.class_type, 'MiniMaxH3AddGuide');
+  });
+
+  it('builds deploy presets, runs /colab/deploy lifecycle, and guards SSH 429 recovery by queue state', async (t) => {
+    assert.equal(selectH3ComponentsForPreset('recommended').length, 8);
+    assert.equal(selectH3ComponentsForPreset('fl2va').length, 5);
+    assert.equal(selectH3ComponentsForPreset('ref2va').length, 6);
+    const cnPy = buildRemoteH3DeployPython({ preset: 'recommended', mirror: 'cn' });
+    assert.ok(cnPy.includes('https://hf-mirror.com/Comfy-Org/MiniMax-H3/'));
+    assert.ok(cnPy.includes('"aria2c": "aria2"'));
+
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-colab-deploy-'));
+    const mockComfy = createHttpServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/system_stats') {
+        res.end(JSON.stringify({ system: { comfyui_version: '0.49.0' }, devices: [{ name: 'NVIDIA A100' }] }));
+        return;
+      }
+      if (req.url === '/queue') {
+        res.end(JSON.stringify({ queue_running: [], queue_pending: [] }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => mockComfy.listen(0, '127.0.0.1', resolve));
+    const addr = mockComfy.address();
+    assert.ok(addr && typeof addr !== 'string');
+
+    const webLine = '[?] m-s-deploy01 | Hardware: A100 | Variant: GPU';
+    const parsedWeb = parseWebAssignment(webLine)!;
+    let queueRunning = 1;
+    let sshAttempts = 0;
+    const proxyHistory: string[] = [];
+
+    const runner = new ColabCliRunner({
+      findBinaryFn: (name) => (name === 'colab' || name === 'ssh' ? `/mock/bin/${name}` : null),
+      execCommandFn: async (_file, args) => {
+        if (args[0] === 'version') return { stdout: 'colab 0.8.1\n', stderr: '' };
+        if (args[0] === 'sessions') return { stdout: `${webLine}\n`, stderr: '' };
+        if (args[0] === 'usage') return { stdout: 'Active assignments: 1\nUsage rate: 9.59 /hr\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      },
+      execPythonFn: async ({ pythonSource, onLine }) => {
+        if (pythonSource.includes('[OTV_QUEUE]')) {
+          return { stdout: `[OTV_QUEUE] ${JSON.stringify({ reachable: true, running: queueRunning, pending: 0 })}\n`, stderr: '' };
+        }
+        onLine?.('[OTV_PHASE] probing');
+        onLine?.('[OTV_STEP] Reusing active ComfyUI 0.49.0');
+        onLine?.('[OTV_PHASE] downloading_models');
+        const done = '[OTV_DEPLOY_DONE] {"ok":true,"installedModels":["minimax_h3_fl2va_pruned_int8_convrot.safetensors"]}';
+        onLine?.(done);
+        return { stdout: `${done}\n`, stderr: '' };
+      },
+      spawnFn: (_cmd, args) => {
+        proxyHistory.push(args.find((a) => a.startsWith('ProxyCommand=')) ?? '');
+        const child = fakeChildProcess();
+        const stderr = new EventEmitter();
+        Object.assign(child, { stderr });
+        sshAttempts += 1;
+        if (sshAttempts === 1) {
+          queueMicrotask(() => {
+            stderr.emit('data', Buffer.from('HTTP 429 Already-active SSH session'));
+            child.emit('exit', 255, null);
+          });
+        }
+        return child;
+      },
+      waitForEngineFn: async (_url, _engine, isAlive) => {
+        await new Promise((r) => setTimeout(r, 10));
+        if (!isAlive()) throw new Error('ssh closed');
+        return { engine: 'comfyui', ready: true, version: '0.49.0', device: 'NVIDIA A100', running: 0, pending: 0 };
+      },
+    });
+
+    t.after(async () => {
+      await runner.disposeAll();
+      await new Promise<void>((resolve) => mockComfy.close(() => resolve()));
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    // When remote queue_running > 0, HTTP 429 must fail closed instead of forcing disconnect
+    await assert.rejects(
+      () => runner.startPortForward({ name: parsedWeb.name, engine: 'comfyui', localPort: addr.port, forceSsh: true }),
+      /active job/,
+    );
+    assert.equal(proxyHistory.some((p) => p.includes('--force')), false);
+
+    // Reset attempt counter so attempt 2 hits 429 while queue is idle -> retries with --force and succeeds
+    sshAttempts = 0;
+    queueRunning = 0;
+    proxyHistory.length = 0;
+    const providers = new ProviderService(path.join(tmp, 'config.json'));
+    const api = new Hono();
+    registerLocalComputeRoutes({
+      api,
+      runner,
+      providers,
+      repoRoot: path.resolve('.'),
+      initialPolicy: undefined,
+      h3Enabled: () => true,
+      unavailable: (c) => c.json({ error: 'disabled' }, 503),
+    });
+
+    const origForward = runner.startPortForward.bind(runner);
+    runner.startPortForward = (opts) => origForward({ ...opts, localPort: addr.port });
+
+    const deployRes = await api.request('/colab/deploy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: parsedWeb.name, preset: 'recommended', mirror: 'default' }),
+    });
+    assert.ok(deployRes.status === 200 || deployRes.status === 202);
+    const done = await runner.deploy.waitForCurrent();
+    assert.equal(done.phase, 'ready', done.error ?? '');
+    assert.equal(done.providerConnected, true);
+    assert.ok(proxyHistory.some((p) => p.includes('--force')), 'Expected --force retry after idle HTTP 429');
+    assert.equal(done.installedModels?.length, 1);
+
+    const statusRes = await api.request('/colab/deploy/status');
+    const statusJson = (await statusRes.json()) as { deploy: { phase: string } };
+    assert.equal(statusJson.deploy.phase, 'ready');
   });
 });

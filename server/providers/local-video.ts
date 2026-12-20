@@ -27,6 +27,7 @@ import {
   validateHttpEndpointUrl,
 } from './h3-tela.ts';
 import { matchingComfyMime } from './comfy-output.ts';
+import { tryBuildNativeComfyH3Workflow } from '../colab/h3-comfy-workflow.ts';
 import { buildLocalVideoModels } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
 export { DEFAULT_TELA_URL, isTelaEndpointUrl, pickTelaCheckpointId, validateHttpEndpointUrl };
@@ -464,7 +465,8 @@ async function buildComfyVideoWorkflow(opts: {
   });
   if (custom) return custom;
 
-  // Probe /object_info softly to adapt to FreeVideo custom nodes if registered
+  // Probe /object_info softly to adapt to FreeVideo or native ComfyUI 0.49+ H3 nodes
+  let objectInfo: Record<string, unknown> | null = null;
   let objectInfoKeys: string[] = [];
   try {
     const infoRes = await fetch(`${opts.baseUrl}/object_info`, {
@@ -474,49 +476,23 @@ async function buildComfyVideoWorkflow(opts: {
     });
     if (infoRes.ok) {
       const infoJson = (await infoRes.json().catch(() => null)) as Record<string, unknown> | null;
-      if (infoJson && typeof infoJson === 'object') {
-        objectInfoKeys = Object.keys(infoJson);
-      }
+      if (infoJson && typeof infoJson === 'object') { objectInfo = infoJson; objectInfoKeys = Object.keys(infoJson); }
     }
-  } catch {
-    /* fail soft and use default workflow graph */
-  }
+  } catch { /* fail soft and use default workflow graph */ }
 
-  const freeVideoNode = objectInfoKeys.find((k) =>
-    /^(FreeVideoMiniMaxH3|FreeVideoGenerate|MiniMaxH3Generate)$/i.test(k),
-  );
-
+  const freeVideoNode = objectInfoKeys.find((k) => /^(FreeVideoMiniMaxH3|FreeVideoGenerate|MiniMaxH3Generate)$/i.test(k));
   const workflow: Record<string, unknown> = {};
   let nextId = 1;
   const allocId = () => String(nextId++);
-
-  let firstFrameRef: [string, number] | undefined;
-  let lastFrameRef: [string, number] | undefined;
+  let firstFrameRef: [string, number] | undefined, lastFrameRef: [string, number] | undefined;
   const refNodeRefs: Array<[string, number]> = [];
+  if (opts.firstFrameName) { const id = allocId(); workflow[id] = { class_type: 'LoadImage', inputs: { image: opts.firstFrameName } }; firstFrameRef = [id, 0]; }
+  if (opts.lastFrameName) { const id = allocId(); workflow[id] = { class_type: 'LoadImage', inputs: { image: opts.lastFrameName } }; lastFrameRef = [id, 0]; }
+  for (const refName of opts.refImageNames) { const id = allocId(); workflow[id] = { class_type: 'LoadImage', inputs: { image: refName } }; refNodeRefs.push([id, 0]); }
 
-  if (opts.firstFrameName) {
-    const id = allocId();
-    workflow[id] = {
-      class_type: 'LoadImage',
-      inputs: { image: opts.firstFrameName },
-    };
-    firstFrameRef = [id, 0];
-  }
-  if (opts.lastFrameName) {
-    const id = allocId();
-    workflow[id] = {
-      class_type: 'LoadImage',
-      inputs: { image: opts.lastFrameName },
-    };
-    lastFrameRef = [id, 0];
-  }
-  for (const refName of opts.refImageNames) {
-    const id = allocId();
-    workflow[id] = {
-      class_type: 'LoadImage',
-      inputs: { image: refName },
-    };
-    refNodeRefs.push([id, 0]);
+  if (!freeVideoNode) {
+    const nativeGraph = tryBuildNativeComfyH3Workflow(objectInfo, opts);
+    if (nativeGraph) return nativeGraph;
   }
 
   if (freeVideoNode) {

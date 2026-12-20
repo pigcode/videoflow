@@ -1,4 +1,6 @@
 import type {
+  ColabDeployInput,
+  ColabDeployStatus,
   ColabForwardStartInput,
   ColabSessionInfo,
   ColabStartSessionInput,
@@ -62,4 +64,25 @@ export async function stopColabForward(name: string): Promise<{ session: ColabSe
     body: JSON.stringify({ name }),
   });
   return readJson<{ session: ColabSessionInfo | null }>(res);
+}
+
+export async function getColabDeployStatus(): Promise<{ deploy: ColabDeployStatus }> {
+  const res = await apiFetch('/colab/deploy/status', { cache: 'no-store' });
+  return readJson<{ deploy: ColabDeployStatus }>(res);
+}
+
+export async function startColabDeploy(
+  input: ColabDeployInput,
+): Promise<{ deploy: ColabDeployStatus }> {
+  const res = await apiFetch('/colab/deploy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return readJson<{ deploy: ColabDeployStatus }>(res);
+}
+
+export async function cancelColabDeploy(): Promise<{ deploy: ColabDeployStatus }> {
+  const res = await apiFetch('/colab/deploy/cancel', { method: 'POST' });
+  return readJson<{ deploy: ColabDeployStatus }>(res);
 }

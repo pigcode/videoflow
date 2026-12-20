@@ -1,5 +1,8 @@
 import type { Context, Hono } from 'hono';
 import type {
+  ColabDeployInput,
+  ColabDeployMirror,
+  ColabDeployPreset,
   ColabExternalEngine,
   ColabForwardStartInput,
   ColabGpuTier,
@@ -89,6 +92,7 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
         detection,
         sessions: [],
         singleSessionCuPerHour: null,
+        deploy: runner.getDeployStatus(),
       };
       return c.json(payload);
     }
@@ -99,6 +103,7 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
       detection,
       sessions,
       singleSessionCuPerHour,
+      deploy: runner.getDeployStatus(),
     };
     return c.json(payload);
   });
@@ -147,6 +152,7 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
         ...(gpu ? { gpu } : {}),
         highMem: Boolean(body.highMem),
         verifyEndpoint: true,
+        forceSsh: body.forceSsh !== false,
       });
 
       if (body.autoConnect === false || !session.forwardedUrl) {
@@ -191,4 +197,41 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
     }
   });
+
+  api.get('/colab/deploy/status', (c) => c.json({ deploy: runner.getDeployStatus() }));
+
+  api.post('/colab/deploy', async (c) => {
+    const body = await parseJsonObject<ColabDeployInput>(c);
+    const preset: ColabDeployPreset =
+      body.preset === 'fl2va' || body.preset === 'ref2va' ? body.preset : 'recommended';
+    const mirror: ColabDeployMirror = body.mirror === 'cn' ? 'cn' : 'default';
+    const deploy = await runner.deploy.startDeploy(
+      {
+        ...(typeof body.name === 'string' && body.name.trim() ? { name: body.name.trim() } : {}),
+        preset,
+        mirror,
+        autoConnect: body.autoConnect !== false,
+        forceSsh: body.forceSsh !== false,
+      },
+      {
+        connectProvider: async (forwardedUrl) => {
+          await initialPolicy;
+          if (!h3Enabled()) return { ok: false, error: 'Temporarily disabled' };
+          const outcome = await connectLocalH3Provider(
+            providers,
+            repoRoot,
+            { baseUrl: forwardedUrl, engine: 'comfyui', verify: true },
+            h3Enabled,
+          );
+          if (!outcome.ok) {
+            return { ok: false, error: outcome.unavailable ? 'Temporarily disabled' : outcome.error };
+          }
+          return { ok: true };
+        },
+      },
+    );
+    return c.json({ deploy }, deploy.active ? 202 : 200);
+  });
+
+  api.post('/colab/deploy/cancel', (c) => c.json({ deploy: runner.deploy.cancelDeploy() }));
 }

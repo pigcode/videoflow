@@ -1,0 +1,262 @@
+export const DEFAULT_COMFY_H3_WEIGHTS = Object.freeze({
+  fl2vaUnet: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+  ref2vaUnet: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+  fl2vaLora8Step: 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
+  ref2vaLora8Step: 'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors',
+  ref2vaLora4Step: 'minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors',
+  clipName: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
+  videoVae: 'minimax_h3_video_vae_int8_convrot.safetensors',
+  audioVae: 'minimax_h3_audio_vae_fp32.safetensors',
+});
+
+export interface NativeComfyH3WorkflowOptions {
+  model: string;
+  prompt: string;
+  width: number;
+  height: number;
+  frames: number;
+  fps: number;
+  seed: number;
+  firstFrameName?: string;
+  lastFrameName?: string;
+  refImageNames: string[];
+}
+
+function readComboOptions(
+  objectInfo: Record<string, unknown>,
+  nodeName: string,
+  inputName: string,
+): string[] {
+  const node = objectInfo[nodeName];
+  if (!node || typeof node !== 'object') return [];
+  const input = (node as Record<string, unknown>).input;
+  if (!input || typeof input !== 'object') return [];
+  const required = (input as Record<string, unknown>).required;
+  if (!required || typeof required !== 'object') return [];
+  const spec = (required as Record<string, unknown>)[inputName];
+  if (!Array.isArray(spec) || !Array.isArray(spec[0])) return [];
+  return spec[0].filter((entry): entry is string => typeof entry === 'string');
+}
+
+function pickExactOrMatch(
+  options: readonly string[],
+  preferred: readonly string[],
+  fallbackRegex: RegExp,
+  defaultName: string,
+): { name: string; matched: boolean } {
+  if (options.length === 0) return { name: defaultName, matched: true };
+  for (const candidate of preferred) {
+    if (options.includes(candidate)) return { name: candidate, matched: true };
+  }
+  const fuzzy = options.find((item) => fallbackRegex.test(item));
+  if (fuzzy) return { name: fuzzy, matched: true };
+  return { name: defaultName, matched: false };
+}
+
+function normalizeH3Dimensions(width: number, height: number, frames: number) {
+  const normW = Math.max(256, Math.ceil(width / 32) * 32);
+  const normH = Math.max(256, Math.ceil(height / 32) * 32);
+  const safeFrames = Number.isFinite(frames) && frames > 0 ? frames : 124;
+  const length = Math.min(3600, Math.max(5, 5 + 17 * Math.ceil((safeFrames - 5) / 17)));
+  return { width: normW, height: normH, length, fps: 24 };
+}
+
+function hasExactOrRegex(options: readonly string[], exact: string, pattern: RegExp): boolean {
+  return options.length === 0 || options.includes(exact) || options.some((item) => pattern.test(item));
+}
+
+export function tryBuildNativeComfyH3Workflow(
+  objectInfo: Record<string, unknown> | null,
+  opts: NativeComfyH3WorkflowOptions,
+): Record<string, unknown> | null {
+  if (!objectInfo || typeof objectInfo !== 'object') return null;
+  const hasCreateVideo = Object.hasOwn(objectInfo, 'CreateVideo');
+  const hasSaveVideo = Object.hasOwn(objectInfo, 'SaveVideo');
+  const hasI2v = Object.hasOwn(objectInfo, 'MiniMaxH3ImageToVideo');
+  const hasRef2v = Object.hasOwn(objectInfo, 'MiniMaxH3ReferenceToVideo');
+  if (!hasCreateVideo || !hasSaveVideo || (!hasI2v && !hasRef2v)) {
+    return null;
+  }
+
+  const unets = readComboOptions(objectInfo, 'UNETLoader', 'unet_name');
+  const loras = readComboOptions(objectInfo, 'LoraLoaderModelOnly', 'lora_name');
+  const clips = readComboOptions(objectInfo, 'CLIPLoader', 'clip_name');
+  const vaes = readComboOptions(objectInfo, 'VAELoader', 'vae_name');
+
+  const hasFl2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet, /fl2va/i);
+  const hasRef2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet, /ref2va/i);
+  const modelLower = opts.model.toLowerCase();
+  const wantsRef2v =
+    modelLower.includes('ref2va') ||
+    (opts.refImageNames.length > 0 && !opts.firstFrameName) ||
+    (!hasFl2vaUnet && hasRef2vaUnet) ||
+    !hasI2v;
+  const useRef2v = hasRef2v && wantsRef2v;
+
+  const { width, height, length, fps } = normalizeH3Dimensions(opts.width, opts.height, opts.frames);
+
+  const clipPick = pickExactOrMatch(
+    clips,
+    [DEFAULT_COMFY_H3_WEIGHTS.clipName],
+    /qwen3vl.*minimax.*h3/i,
+    DEFAULT_COMFY_H3_WEIGHTS.clipName,
+  );
+  const videoVaePick = pickExactOrMatch(
+    vaes,
+    [DEFAULT_COMFY_H3_WEIGHTS.videoVae],
+    /minimax.*h3.*video.*vae/i,
+    DEFAULT_COMFY_H3_WEIGHTS.videoVae,
+  );
+  const audioVaePick = pickExactOrMatch(
+    vaes,
+    [DEFAULT_COMFY_H3_WEIGHTS.audioVae],
+    /minimax.*h3.*audio.*vae/i,
+    DEFAULT_COMFY_H3_WEIGHTS.audioVae,
+  );
+
+  const unetPick = useRef2v
+    ? pickExactOrMatch(
+        unets,
+        [DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet],
+        /minimax.*h3.*ref2va/i,
+        DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+      )
+    : pickExactOrMatch(
+        unets,
+        [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet],
+        /minimax.*h3.*fl2va/i,
+        DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
+      );
+
+  const loraPick = useRef2v
+    ? pickExactOrMatch(
+        loras,
+        [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step],
+        /minimax.*h3.*ref2v.*turbo/i,
+        DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
+      )
+    : pickExactOrMatch(
+        loras,
+        [DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step],
+        /minimax.*h3.*fl2v.*turbo/i,
+        DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step,
+      );
+
+  const useLora = loraPick.matched && (loras.length > 0 || Boolean(loraPick.name));
+  const steps = useLora ? (/4step/i.test(loraPick.name) ? 4 : 8) : 20;
+
+  const wf: Record<string, unknown> = {
+    '1': {
+      class_type: 'UNETLoader',
+      inputs: { unet_name: unetPick.name, weight_dtype: 'default' },
+    },
+    '3': {
+      class_type: 'CLIPLoader',
+      inputs: { clip_name: clipPick.name, type: 'minimax', device: 'default' },
+    },
+    '4': {
+      class_type: 'VAELoader',
+      inputs: { vae_name: videoVaePick.name },
+    },
+    '5': {
+      class_type: 'VAELoader',
+      inputs: { vae_name: audioVaePick.name },
+    },
+  };
+
+  if (useLora) {
+    wf['2'] = {
+      class_type: 'LoraLoaderModelOnly',
+      inputs: { model: ['1', 0], lora_name: loraPick.name, strength_model: 1.0 },
+    };
+  }
+  const modelRef: [string, number] = useLora ? ['2', 0] : ['1', 0];
+
+  let nextId = 20;
+  const loadImageNode = (filename: string): [string, number] => {
+    const id = String(nextId++);
+    wf[id] = { class_type: 'LoadImage', inputs: { image: filename } };
+    return [id, 0];
+  };
+
+  let conditioningRef: [string, number] = ['8', 0];
+  if (useRef2v) {
+    const h3Inputs: Record<string, unknown> = {
+      clip: ['3', 0],
+      vae: ['4', 0],
+      audio_vae: ['5', 0],
+      prompt: opts.prompt,
+      width,
+      height,
+      length,
+      ref_image_size: 'match',
+    };
+    const refs = opts.refImageNames.slice(0, 9);
+    let refIdx = 0;
+    for (const img of refs) {
+      h3Inputs[`ref_images.ref_image_${refIdx++}`] = loadImageNode(img);
+    }
+    let firstFrameRef: [string, number] | undefined;
+    if (opts.firstFrameName) {
+      firstFrameRef = loadImageNode(opts.firstFrameName);
+      if (Object.hasOwn(objectInfo, 'MiniMaxH3AddGuide')) {
+        wf['110'] = {
+          class_type: 'MiniMaxH3AddGuide',
+          inputs: {
+            positive: ['8', 0],
+            latent: ['8', 1],
+            image: firstFrameRef,
+            vae: ['4', 0],
+            frame_idx: 0,
+          },
+        };
+        conditioningRef = ['110', 0];
+      } else if (refIdx < 9) {
+        h3Inputs[`ref_images.ref_image_${refIdx++}`] = firstFrameRef;
+      }
+    }
+    wf['8'] = { class_type: 'MiniMaxH3ReferenceToVideo', inputs: h3Inputs };
+  } else {
+    const i2vInputs: Record<string, unknown> = {
+      clip: ['3', 0],
+      vae: ['4', 0],
+      prompt: opts.prompt,
+      width,
+      height,
+      length,
+    };
+    if (opts.firstFrameName) {
+      i2vInputs.first_frame = loadImageNode(opts.firstFrameName);
+    }
+    if (opts.lastFrameName) {
+      i2vInputs.last_frame = loadImageNode(opts.lastFrameName);
+    }
+    wf['8'] = { class_type: 'MiniMaxH3ImageToVideo', inputs: i2vInputs };
+  }
+
+  wf['9'] = { class_type: 'BasicGuider', inputs: { model: modelRef, conditioning: conditioningRef } };
+  wf['10'] = { class_type: 'RandomNoise', inputs: { noise_seed: opts.seed } };
+  wf['11'] = { class_type: 'KSamplerSelect', inputs: { sampler_name: 'res_multistep' } };
+  wf['12'] = {
+    class_type: 'BasicScheduler',
+    inputs: { model: modelRef, scheduler: 'simple', steps, denoise: 1.0 },
+  };
+  wf['13'] = {
+    class_type: 'SamplerCustomAdvanced',
+    inputs: { noise: ['10', 0], guider: ['9', 0], sampler: ['11', 0], sigmas: ['12', 0], latent_image: ['8', 1] },
+  };
+  wf['14'] = { class_type: 'VAEDecode', inputs: { samples: ['13', 0], vae: ['4', 0] } };
+  wf['15'] = { class_type: 'VAEDecodeAudio', inputs: { samples: ['13', 0], vae: ['5', 0] } };
+  wf['16'] = { class_type: 'CreateVideo', inputs: { images: ['14', 0], audio: ['15', 0], fps } };
+  wf['17'] = {
+    class_type: 'SaveVideo',
+    inputs: {
+      video: ['16', 0],
+      filename_prefix: useRef2v ? 'video/opentv_h3_ref' : 'video/opentv_h3_fl2v',
+      format: 'auto',
+      codec: 'auto',
+    },
+  };
+
+  return wf;
+}

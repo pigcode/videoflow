@@ -36,6 +36,25 @@ export interface GoogleColabCopy {
   disconnectedToast: string;
   stoppedToast: string;
   failedToast: string;
+  webWorkflowHint: string;
+  presetLabel: string;
+  presetRecommended: string;
+  presetFl2va: string;
+  presetRef2va: string;
+  mirrorCnLabel: string;
+  deployAndConnectBtn: string;
+  deployingBtn: string;
+  cancelDeployBtn: string;
+  deployedToast: string;
+  advancedCliAllocLabel: string;
+  phaseProbing: string;
+  phaseInstalling: string;
+  phaseDownloading: string;
+  phaseStarting: string;
+  phaseConnecting: string;
+  phaseReady: string;
+  phaseFailed: string;
+  phaseCancelled: string;
 }
 
 const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
@@ -76,6 +95,25 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     disconnectedToast: '已断开 Colab SSH 转发',
     stoppedToast: '已请求释放 Colab GPU 会话',
     failedToast: 'Colab 操作失败',
+    webWorkflowHint: '1. 在 Google Colab 网页申请并连接 GPU 运行时 → 2. 点击下方「一键部署并接入」，由 CLI 自动部署推荐 MiniMax H3 组件并建立 SSH 隧道。',
+    presetLabel: '推荐模型组件',
+    presetRecommended: '推荐全套 · FL2VA + Ref2VA',
+    presetFl2va: '文生/首尾帧 · FL2VA',
+    presetRef2va: '多图一致性 · Ref2VA',
+    mirrorCnLabel: '国内镜像 (hf-mirror)',
+    deployAndConnectBtn: '一键部署并接入',
+    deployingBtn: '部署中...',
+    cancelDeployBtn: '取消部署',
+    deployedToast: 'MiniMax H3 已通过 CLI 部署并接入 OpenTV',
+    advancedCliAllocLabel: '高级：通过 CLI 申请新 GPU 会话',
+    phaseProbing: '检测环境',
+    phaseInstalling: '安装 ComfyUI',
+    phaseDownloading: '下载权重',
+    phaseStarting: '启动服务',
+    phaseConnecting: '建立隧道',
+    phaseReady: '已就绪',
+    phaseFailed: '部署失败',
+    phaseCancelled: '已取消',
   },
   'en-US': {
     title: 'Google Colab GPU',
@@ -114,6 +152,25 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     disconnectedToast: 'Disconnected Colab SSH tunnel',
     stoppedToast: 'Requested Colab GPU session stop',
     failedToast: 'Colab action failed',
+    webWorkflowHint: '1. Allocate & connect a GPU runtime in Google Colab Web → 2. Click Deploy & Connect below to install recommended MiniMax H3 models via CLI and attach the SSH tunnel.',
+    presetLabel: 'Model Bundle',
+    presetRecommended: 'Recommended · FL2VA + Ref2VA',
+    presetFl2va: 'T2V / First-Last · FL2VA',
+    presetRef2va: 'Multi-Ref · Ref2VA',
+    mirrorCnLabel: 'CN Mirror (hf-mirror)',
+    deployAndConnectBtn: 'Deploy & Connect',
+    deployingBtn: 'Deploying...',
+    cancelDeployBtn: 'Cancel',
+    deployedToast: 'MiniMax H3 deployed via CLI and connected to OpenTV',
+    advancedCliAllocLabel: 'Advanced: Allocate GPU via CLI',
+    phaseProbing: 'Probing VM',
+    phaseInstalling: 'Installing ComfyUI',
+    phaseDownloading: 'Downloading weights',
+    phaseStarting: 'Starting server',
+    phaseConnecting: 'Connecting tunnel',
+    phaseReady: 'Ready',
+    phaseFailed: 'Failed',
+    phaseCancelled: 'Cancelled',
   },
   'ja-JP': {
     title: 'Google Colab GPU',
@@ -152,6 +209,25 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     disconnectedToast: 'Colab SSH トンネルを切断しました',
     stoppedToast: 'Colab GPU セッションの停止を要求しました',
     failedToast: 'Colab 操作に失敗しました',
+    webWorkflowHint: '1. Google Colab Web で GPU ランタイムを起動 → 2. 下の「デプロイして接続」で CLI から推奨 MiniMax H3 モデルを自動配置し SSH トンネルを接続します。',
+    presetLabel: 'モデル構成',
+    presetRecommended: '推奨セット · FL2VA + Ref2VA',
+    presetFl2va: '生成/前後フレーム · FL2VA',
+    presetRef2va: '複数参照 · Ref2VA',
+    mirrorCnLabel: 'ミラー (hf-mirror)',
+    deployAndConnectBtn: 'デプロイして接続',
+    deployingBtn: 'デプロイ中...',
+    cancelDeployBtn: 'キャンセル',
+    deployedToast: 'MiniMax H3 を CLI でデプロイし OpenTV に接続しました',
+    advancedCliAllocLabel: '詳細: CLI で新規 GPU を割り当て',
+    phaseProbing: '環境確認',
+    phaseInstalling: 'ComfyUI 導入',
+    phaseDownloading: 'モデル取得',
+    phaseStarting: 'サーバー起動',
+    phaseConnecting: 'トンネル接続',
+    phaseReady: '準備完了',
+    phaseFailed: '失敗',
+    phaseCancelled: '中止',
   },
   'ko-KR': {
     title: 'Google Colab GPU',
@@ -190,6 +266,25 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     disconnectedToast: 'Colab SSH 터널을 해제했습니다',
     stoppedToast: 'Colab GPU 세션 중지를 요청했습니다',
     failedToast: 'Colab 작업에 실패했습니다',
+    webWorkflowHint: '1. Google Colab 웹에서 GPU 런타임을 할당한 뒤 → 2. 아래 "배포 및 연결"을 눌러 CLI로 권장 MiniMax H3 모델을 자동 배포하고 SSH 터널을 연결합니다.',
+    presetLabel: '모델 구성',
+    presetRecommended: '권장 전체 · FL2VA + Ref2VA',
+    presetFl2va: 'T2V/첫-끝 프레임 · FL2VA',
+    presetRef2va: '다중 참조 · Ref2VA',
+    mirrorCnLabel: '중국 미러 (hf-mirror)',
+    deployAndConnectBtn: '배포 및 연결',
+    deployingBtn: '배포 중...',
+    cancelDeployBtn: '취소',
+    deployedToast: 'MiniMax H3를 CLI로 배포하고 OpenTV에 연결했습니다',
+    advancedCliAllocLabel: '고급: CLI로 새 GPU 세션 할당',
+    phaseProbing: '환경 점검',
+    phaseInstalling: 'ComfyUI 설치',
+    phaseDownloading: '가중치 다운로드',
+    phaseStarting: '서버 시작',
+    phaseConnecting: '터널 연결',
+    phaseReady: '준비 완료',
+    phaseFailed: '실패',
+    phaseCancelled: '취소됨',
   },
 };
 

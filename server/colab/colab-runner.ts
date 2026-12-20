@@ -1,11 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { createServer } from 'node:net';
-import path from 'node:path';
 import {
   COLAB_CLI_INSTALL_HINT,
   COLAB_DEFAULT_PORTS,
   type ColabCliDetection,
+  type ColabDeployStatus,
   type ColabEndpointHealth,
   type ColabExternalEngine,
   type ColabGpuTier,
@@ -14,17 +12,36 @@ import {
 import { resolveCliBinary } from '../agents/discovery.ts';
 import { buildExternalAgentEnv } from '../agents/environment.ts';
 import { runCommand, spawnManaged, stopChild } from '../child-processes.ts';
+import { buildRemoteQueueProbePython, ColabDeployManager } from './colab-deploy.ts';
+import {
+  findBinaryInEnv,
+  pickFreeLoopbackPort,
+  posixSingleQuote,
+  runColabPythonScript,
+  type SpawnForwardFn,
+} from './colab-exec.ts';
 import {
   isWebSession,
   parseWebAssignment,
   supportsWebProxyAttach,
   waitForForwardedEngine,
   withWebConfig,
+  type WebAssignment,
 } from './colab-web.ts';
 
 const SESSION_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const GPU_LABEL_RE = /\b(A100|H100|L4|T4|G4|V100|TPU|v5e1|CPU)\b/i;
 const HTTP_503_RE = /HTTP 503/i;
+const SSH_429_STDERR_RE = /\b429\b|already-active ssh session/i;
+
+class SshForwardError extends Error {
+  readonly sshStderr: string;
+  constructor(message: string, sshStderr: string) {
+    super(message);
+    this.name = 'SshForwardError';
+    this.sshStderr = sshStderr;
+  }
+}
 
 export interface ExecResult {
   stdout: string;
@@ -41,17 +58,22 @@ export type ExecCommandFn = (
   options?: { timeout?: number; env?: NodeJS.ProcessEnv; maxBuffer?: number; signal?: AbortSignal },
 ) => Promise<ExecResult>;
 
-export type SpawnForwardFn = (
-  command: string,
-  args: string[],
-  options?: { stdio?: 'ignore' | 'pipe' },
-) => ChildProcess;
+export type { SpawnForwardFn };
+
+export type ExecPythonFn = (opts: {
+  name: string;
+  pythonSource: string;
+  onLine?: (line: string) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}) => Promise<{ stdout: string; stderr: string }>;
 
 export interface ColabCliRunnerOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   homeDir?: string;
   execCommandFn?: ExecCommandFn;
+  execPythonFn?: ExecPythonFn;
   spawnFn?: SpawnForwardFn;
   findBinaryFn?: (name: string) => Promise<string | null> | string | null;
   waitForEngineFn?: (
@@ -77,59 +99,6 @@ export function sanitizeSessionName(name: string): string {
     throw new Error('Colab session name may only contain letters, digits, underscores, or hyphens (1-64 chars).');
   }
   return trimmed;
-}
-
-function posixSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-function isExecutableFile(filePath: string): boolean {
-  if (!existsSync(filePath)) return false;
-  try {
-    return statSync(filePath).isFile();
-  } catch {
-    // fail-open: Treat unreadable binary candidates as absent during PATH probing.
-    return false;
-  }
-}
-
-function findBinaryInEnv(
-  name: string,
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform,
-  home?: string,
-): string | null {
-  const bin = platform === 'win32' ? `${name}.exe` : name;
-  const rawPath = env.PATH ?? '';
-  const dirs = rawPath.split(path.delimiter).filter(Boolean);
-  const extraDirs = home ? [path.join(home, '.local', 'bin'), path.join(home, '.cargo', 'bin')] : [];
-  if (platform === 'darwin') {
-    extraDirs.push('/opt/homebrew/bin', '/usr/local/bin');
-  }
-  for (const dir of [...dirs, ...extraDirs]) {
-    const candidate = path.join(dir, bin);
-    if (isExecutableFile(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
-
-async function pickFreeLoopbackPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === 'string') {
-        srv.close(() => reject(new Error('Unable to allocate a local loopback port.')));
-        return;
-      }
-      const { port } = addr;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
 }
 
 function parseSessionStatus(stdout: string): ColabSessionInfo['status'] {
@@ -166,8 +135,10 @@ function formatFailureDetail(res: Extract<TryExecResult, { ok: false }>, fallbac
 
 export class ColabCliRunner {
   readonly id = 'colab-cli';
+  readonly deploy: ColabDeployManager;
   private readonly env: NodeJS.ProcessEnv | undefined;
   private readonly execCommandFn: ExecCommandFn;
+  private readonly execPythonFn: ExecPythonFn | undefined;
   private readonly spawnFn: SpawnForwardFn;
   private readonly findBinaryFn: (name: string) => Promise<string | null> | string | null;
   private readonly waitForEngineFn: (
@@ -181,6 +152,8 @@ export class ColabCliRunner {
   constructor(opts: ColabCliRunnerOptions = {}) {
     const platform = opts.platform ?? process.platform;
     this.env = opts.env;
+    this.execPythonFn = opts.execPythonFn;
+    this.deploy = new ColabDeployManager(this);
     this.execCommandFn =
       opts.execCommandFn ??
       (async (file, args, options) => {
@@ -528,6 +501,105 @@ export class ColabCliRunner {
     );
   }
 
+  getDeployStatus(): ColabDeployStatus {
+    return this.deploy.getStatus();
+  }
+
+  async resolveTargetAssignment(name?: string): Promise<{ safeName: string; web: WebAssignment | null; gpu: string | null }> {
+    const list = await this.listSessions();
+    const requested = name?.trim();
+    if (requested) {
+      const safeName = sanitizeSessionName(requested);
+      const found = list.find((s) => s.name === safeName);
+      if (isWebSession(safeName)) {
+        const web = await this.findWebAssignment(safeName);
+        if (!web) throw new Error('Selected Web GPU runtime was not found. Refresh sessions in Colab Web first.');
+        return { safeName, web, gpu: web.gpu };
+      }
+      return { safeName, web: null, gpu: found?.gpu ?? null };
+    }
+    const preferred =
+      list.find((s) => s.web && s.status === 'running') ??
+      list.find((s) => s.status === 'running');
+    if (!preferred) {
+      throw new Error('No active Colab GPU session found. Connect a GPU runtime in Google Colab Web first, then click Refresh.');
+    }
+    if (preferred.web) {
+      const web = await this.findWebAssignment(preferred.name);
+      if (!web) throw new Error('Selected Web GPU runtime went offline. Refresh sessions and retry.');
+      return { safeName: preferred.name, web, gpu: web.gpu };
+    }
+    return { safeName: preferred.name, web: null, gpu: preferred.gpu };
+  }
+
+  private async findWebAssignment(safeName: string): Promise<WebAssignment | null> {
+    const colabBin = await this.requireColabBinary();
+    const listRes = await this.tryExec(colabBin, ['sessions'], { timeout: 15_000 });
+    if (!listRes.ok) {
+      throw new Error(formatFailureDetail(listRes, 'Failed to refresh Colab sessions before attaching Web GPU.'));
+    }
+    return (
+      listRes.stdout
+        .split(/\r?\n/)
+        .map((line) => parseWebAssignment(line.trim()))
+        .find((item) => item?.name === safeName) ?? null
+    );
+  }
+
+  async execPythonOnSession(opts: {
+    name: string;
+    pythonSource: string;
+    onLine?: (line: string) => void;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  }): Promise<{ stdout: string; stderr: string }> {
+    if (this.execPythonFn) {
+      return this.execPythonFn(opts);
+    }
+    const safeName = sanitizeSessionName(opts.name);
+    const colabBin = await this.requireColabBinary();
+    return runColabPythonScript({
+      colabBin,
+      pythonSource: opts.pythonSource,
+      spawnFn: this.spawnFn,
+      onLine: opts.onLine,
+      signal: opts.signal,
+      timeoutMs: opts.timeoutMs,
+      withArgs: async (runWithArgs, scriptPath) => {
+        if (isWebSession(safeName)) {
+          const selected = await this.findWebAssignment(safeName);
+          if (!selected) throw new Error('Selected Web GPU runtime was not found. Refresh sessions and retry.');
+          const { version } = await this.detect();
+          if (!supportsWebProxyAttach(version)) throw new Error('Web GPU attach requires google-colab-cli >= 0.8.1.');
+          return withWebConfig(selected, (configPath) =>
+            runWithArgs(['--config', configPath, 'exec', '-f', scriptPath, '--timeout', '0']),
+          );
+        }
+        return runWithArgs(['exec', '-s', safeName, '-f', scriptPath, '--timeout', '0']);
+      },
+    });
+  }
+
+  private async ensureRemoteQueueIdle(safeName: string, remotePort: number): Promise<void> {
+    const res = await this.execPythonOnSession({
+      name: safeName,
+      pythonSource: buildRemoteQueueProbePython(remotePort),
+      timeoutMs: 15_000,
+    }).catch(() => null); // fail-open: If queue probe cannot connect, allow one forced SSH reclaim attempt.
+    const marker = res?.stdout.split(/\r?\n/).find((line) => line.startsWith('[OTV_QUEUE] '));
+    if (!marker) return;
+    try {
+      const parsed = JSON.parse(marker.slice('[OTV_QUEUE] '.length)) as { reachable?: boolean; running?: number };
+      if (parsed.reachable && (parsed.running ?? 0) > 0) {
+        throw new Error(
+          'Colab GPU is currently rendering an active job on another SSH tunnel. Wait for the current render to finish before switching tunnels.',
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name !== 'SyntaxError') throw err;
+    }
+  }
+
   async startPortForward(opts: {
     name: string;
     engine?: ColabExternalEngine;
@@ -537,6 +609,7 @@ export class ColabCliRunner {
     gpu?: ColabGpuTier;
     highMem?: boolean;
     verifyEndpoint?: boolean;
+    forceSsh?: boolean;
   }): Promise<ColabSessionInfo> {
     const safeName = sanitizeSessionName(opts.name);
     const engine: ColabExternalEngine = opts.engine ?? 'comfyui';
@@ -550,15 +623,20 @@ export class ColabCliRunner {
       throw new Error('System ssh binary not found; cannot establish local port forwarding.');
     }
 
-    if (isWebSession(safeName)) {
-      const listRes = await this.tryExec(colabBin, ['sessions'], { timeout: 15_000 });
-      if (!listRes.ok) {
-        throw new Error(formatFailureDetail(listRes, 'Failed to refresh Colab sessions before attaching Web GPU.'));
+    const runWithRetry = async (baseProxy: string, gpu: string | null, verify: boolean) => {
+      try {
+        return await this.openForward(safeName, sshBin, baseProxy, engine, remotePort, opts.localPort, gpu, verify);
+      } catch (err) {
+        if (opts.forceSsh && err instanceof SshForwardError && SSH_429_STDERR_RE.test(err.sshStderr)) {
+          await this.ensureRemoteQueueIdle(safeName, remotePort);
+          return this.openForward(safeName, sshBin, `${baseProxy} --force`, engine, remotePort, opts.localPort, gpu, verify);
+        }
+        throw err;
       }
-      const selected = listRes.stdout
-        .split(/\r?\n/)
-        .map((line) => parseWebAssignment(line.trim()))
-        .find((item) => item?.name === safeName);
+    };
+
+    if (isWebSession(safeName)) {
+      const selected = await this.findWebAssignment(safeName);
       if (!selected) {
         throw new Error('Selected Web GPU runtime was not found. Refresh sessions and check your Colab account. No new session was allocated.');
       }
@@ -568,7 +646,7 @@ export class ColabCliRunner {
       }
       return withWebConfig(selected, async (configPath) => {
         const proxy = `${posixSingleQuote(colabBin)} --config ${posixSingleQuote(configPath)} ssh --proxy-mode`;
-        return this.openForward(safeName, sshBin, proxy, engine, remotePort, opts.localPort, selected.gpu, true);
+        return runWithRetry(proxy, selected.gpu, true);
       });
     }
 
@@ -580,16 +658,7 @@ export class ColabCliRunner {
     }
 
     const proxy = `${posixSingleQuote(colabBin)} ssh --proxy-mode -s ${safeName}`;
-    return this.openForward(
-      safeName,
-      sshBin,
-      proxy,
-      engine,
-      remotePort,
-      opts.localPort,
-      opts.gpu ?? this.sessions.get(safeName)?.gpu ?? null,
-      opts.verifyEndpoint !== false,
-    );
+    return runWithRetry(proxy, opts.gpu ?? this.sessions.get(safeName)?.gpu ?? null, opts.verifyEndpoint !== false);
   }
 
   private async openForward(
@@ -605,95 +674,66 @@ export class ColabCliRunner {
     await this.stopPortForward(safeName);
     const localPort = requestedLocalPort ?? (await pickFreeLoopbackPort());
     const sshArgs = [
-      '-N',
-      '-L',
-      `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
-      '-o',
-      `ProxyCommand=${proxy}`,
-      '-o',
-      'StrictHostKeyChecking=no',
-      '-o',
-      'UserKnownHostsFile=/dev/null',
-      '-o',
-      'ExitOnForwardFailure=yes',
-      '-o',
-      'ServerAliveInterval=30',
-      '-o',
-      'ServerAliveCountMax=3',
+      '-N', '-L', `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
+      '-o', `ProxyCommand=${proxy}`,
+      '-o', 'StrictHostKeyChecking=no',
+      '-o', 'UserKnownHostsFile=/dev/null',
+      '-o', 'ExitOnForwardFailure=yes',
+      '-o', 'ServerAliveInterval=30',
+      '-o', 'ServerAliveCountMax=3',
       'root@colab',
     ];
 
-    const child = this.spawnFn(sshBin, sshArgs, { stdio: 'ignore' });
+    const child = this.spawnFn(sshBin, sshArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let sshStderr = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      sshStderr = (sshStderr + chunk.toString('utf8')).slice(-4096);
+    });
     const forwardedUrl = `http://127.0.0.1:${localPort}`;
     const entry: ForwardEntry = {
-      child,
-      localPort,
-      remotePort,
-      forwardedUrl,
-      engine,
-      startedAt: Date.now(),
+      child, localPort, remotePort, forwardedUrl, engine, startedAt: Date.now(),
     };
     this.forwards.set(safeName, entry);
 
     child.on?.('exit', (code) => {
       if (this.forwards.get(safeName)?.child === child) {
         this.forwards.delete(safeName);
-        this.setSession(
-          this.buildSessionInfo(safeName, {
-            localPort: null,
-            remotePort: null,
-            forwardedUrl: null,
-            engine: null,
-            error: code && code !== 0 ? `SSH port forward exited with code ${code}.` : null,
-          }),
-        );
+        this.setSession(this.buildSessionInfo(safeName, {
+          localPort: null, remotePort: null, forwardedUrl: null, engine: null,
+          error: code && code !== 0 ? `SSH port forward exited with code ${code}.` : null,
+        }));
       }
     });
     child.on?.('error', (err) => {
       if (this.forwards.get(safeName)?.child === child) {
         this.forwards.delete(safeName);
-        this.setSession(
-          this.buildSessionInfo(safeName, {
-            localPort: null,
-            remotePort: null,
-            forwardedUrl: null,
-            engine: null,
-            error: err.message,
-          }),
-        );
+        this.setSession(this.buildSessionInfo(safeName, {
+          localPort: null, remotePort: null, forwardedUrl: null, engine: null, error: err.message,
+        }));
       }
     });
 
     if (verifyEndpoint) {
       try {
         entry.endpointHealth = await this.waitForEngineFn(
-          forwardedUrl,
-          engine,
-          () => this.forwards.get(safeName)?.child === child,
+          forwardedUrl, engine, () => this.forwards.get(safeName)?.child === child,
         );
       } catch (err) {
         if (this.forwards.get(safeName)?.child === child) {
           await this.stopPortForward(safeName);
         }
-        throw err;
+        throw new SshForwardError(err instanceof Error ? err.message : String(err), sshStderr);
       }
     }
 
-    return this.setSession(
-      this.buildSessionInfo(safeName, {
-        status: 'running',
-        gpu,
-        localPort,
-        remotePort,
-        forwardedUrl,
-        engine,
-        error: null,
-        ...(entry.endpointHealth ? { endpointHealth: entry.endpointHealth } : {}),
-      }),
-    );
+    return this.setSession(this.buildSessionInfo(safeName, {
+      status: 'running', gpu, localPort, remotePort, forwardedUrl, engine, error: null,
+      ...(entry.endpointHealth ? { endpointHealth: entry.endpointHealth } : {}),
+    }));
   }
 
   async disposeAll(): Promise<void> {
+    this.deploy.cancelDeploy();
     const names = [...this.forwards.keys()];
     await Promise.allSettled(names.map((name) => this.stopPortForward(name)));
   }
