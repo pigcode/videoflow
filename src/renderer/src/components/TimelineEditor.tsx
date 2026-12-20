@@ -197,7 +197,7 @@ export function TimelineEditor({
   const [selectedCueRef, setSelectedCueRef] = useState<{ nodeId: string; cueId: string } | null>(null);
   const [dragShotId, setDragShotId] = useState<string | null>(null);
   const [busyExport, setBusyExport] = useState<string | null>(null);
-  const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>(episode.master.subtitleMode);
+  const subtitleMode = episode.master.subtitleMode;
   const [bgmVolume, setBgmVolume] = useState<number>(() => clampVolume(episode.master.bgmVolume, 0.35));
   const [sfxVolume, setSfxVolume] = useState<number>(() =>
     clampVolume(episode.master.sfxVolume ?? 0.8, 0.8),
@@ -209,10 +209,11 @@ export function TimelineEditor({
   const lastTickRef = useRef<number>(0);
 
   useEffect(() => {
-    setSubtitleMode(episode.master.subtitleMode);
     setBgmVolume(clampVolume(episode.master.bgmVolume, 0.35));
+  }, [episode.id, episode.master.bgmVolume]);
+  useEffect(() => {
     setSfxVolume(clampVolume(episode.master.sfxVolume ?? 0.8, 0.8));
-  }, [episode.id, episode.master.subtitleMode, episode.master.bgmVolume, episode.master.sfxVolume]);
+  }, [episode.id, episode.master.sfxVolume]);
 
   useEffect(() => {
     setPlayheadSec((prev) => Math.min(prev, totalDurSec));
@@ -1012,7 +1013,9 @@ export function TimelineEditor({
                       </label>
                       <select
                         value={subtitleMode}
-                        onChange={(e) => setSubtitleMode(e.target.value as SubtitleMode)}
+                        aria-label="字幕模式"
+                        disabled={busyExport !== null}
+                        onChange={(e) => void persistMasterPatch({ subtitleMode: e.target.value as SubtitleMode })}
                         className="vf-select px-2 py-1.5 text-[11px]"
                       >
                         <option value="hard_png_overlay">硬字幕 (PNG)</option>
