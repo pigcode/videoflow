@@ -38,7 +38,7 @@ import type {
 
 import {
   clampClipEdits, clampVolume, computeEffectiveClipDuration, splitClipEdits, timelineSpans, trimVideoPatch, round2,
-  MIN_EFFECTIVE_DUR_SEC, MIN_SPLIT_SOURCE_SPAN,
+  MIN_EFFECTIVE_DUR_SEC, MIN_SPLIT_SOURCE_SPAN, dialogueTiming,
   COLOR_FILTER_OPTIONS, SPEED_PRESETS, TRANSITION_OPTIONS, TRANSITION_DURATION_OPTIONS,
   type ShotSpan,
 } from '@shared/timeline';
@@ -163,7 +163,27 @@ export function TimelineEditor({
     e => (e.canvasId ?? 'main') === canvas.id,
   ), [episode.exports, canvas.id]);
 
-  const totalDurSec = spans.length > 0 ? spans[spans.length - 1].endSec : 10;
+  const [voiceProbe, setVoiceProbe] = useState<{path:string;seconds:number}>();
+  useEffect(() => {
+    let active = true;
+    if (dialogue) {
+      window.videoflow.probeMedia(seriesId, dialogue).then((m) => {
+        if (active) setVoiceProbe({ path: dialogue, seconds: m.durationSec ?? 0 });
+      }).catch(() => { if (active) setVoiceProbe(undefined); });
+    }
+    return () => { active = false; };
+  }, [seriesId, dialogue]);
+  const videoDuration = spans.at(-1)?.endSec ?? 0;
+  const dialogueDuration = voiceProbe && voiceProbe.path === dialogue ? voiceProbe.seconds : 0;
+  const totalDurSec = videoDuration || dialogueDuration;
+  const audioAdjustment = dialogueTiming(videoDuration, dialogueDuration, episode.master.fps);
+  const masterSizes = [
+    { width: detail.series.defaults.width, height: detail.series.defaults.height, name: '系列默认' },
+    { width: 1080, height: 1920, name: '竖屏' },
+    { width: 1920, height: 1080, name: '横屏' },
+    { width: 1080, height: 1080, name: '方形' },
+    { width: episode.master.width, height: episode.master.height, name: '当前' },
+  ].filter((s,i,a) => a.findIndex(other => other.width === s.width && other.height === s.height) === i);
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -643,10 +663,11 @@ export function TimelineEditor({
       if (kind === 'dialogue') {
         const media = await window.videoflow.probeMedia(seriesId, imported.assetPath);
         if (!media.hasAudio || !media.durationSec) throw Error('音频无法读取，请选择有声音的对白文件');
-        if (Math.abs(media.durationSec - totalDurSec) > 1 / episode.master.fps) {
-          const change = media.durationSec < totalDurSec ? '尾部会补静音' : '超出部分会截去';
+        const change = dialogueTiming(videoDuration, media.durationSec, episode.master.fps);
+        if (change) {
           if (!window.confirm(`对白 ${media.durationSec.toFixed(2)} 秒，画面 ${totalDurSec.toFixed(2)} 秒。\n${change}，继续使用吗？`)) return;
         }
+        setVoiceProbe({path: imported.assetPath, seconds: media.durationSec});
         await setDialogue(imported.assetPath);
       } else if (kind === 'bgm') {
         await persistMasterPatch({ bgmPath: imported.assetPath, bgmVolume }, '已挂载背景音乐');
@@ -972,6 +993,18 @@ export function TimelineEditor({
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
               {railTab === 'export' && (
                 <>
+                  <label className="block space-y-1.5">
+                    <span style={{color:'var(--ink-secondary)'}}>母版分辨率</span>
+                    <select aria-label="母版分辨率" disabled={busyExport!==null}
+                      value={episode.master.width+'x'+episode.master.height}
+                      onChange={(e) => {
+                        const size=masterSizes.find(v=>v.width+'x'+v.height===e.target.value);
+                        if (size) void persistMasterPatch({width:size.width,height:size.height},'已更新本集母版尺寸，保留原始镜头');
+                      }}
+                      className="vf-select w-full px-2 py-1.5 text-[11px]">
+                      {masterSizes.map(s=><option key={s.width+'x'+s.height} value={s.width+'x'+s.height}>{s.name} · {s.width} × {s.height}</option>)}
+                    </select>
+                  </label>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="mb-1 block" style={{ color: 'var(--ink-secondary)' }}>
@@ -1015,6 +1048,9 @@ export function TimelineEditor({
                     {dialogue ? (
                       <>
                         <p className="truncate font-mono" title={dialogue}>{dialogue.split('/').pop()}</p>
+                        {dialogueDuration > 0 && <p className="vf-tabular" role="status">
+                          对白 {dialogueDuration.toFixed(2)} 秒 · {videoDuration === 0 ? '待添加画面' : audioAdjustment ? '导出时' + audioAdjustment : '已对齐画面'}
+                        </p>}
                         <p className="text-[var(--ink-secondary)]">从零秒连续播放，各镜原声已静音。改动剪辑后请复核同步。</p>
                         <button type="button" disabled={busyExport !== null}
                           className="vf-btn-ghost px-2 py-1" onClick={() => void setDialogue(null)}>

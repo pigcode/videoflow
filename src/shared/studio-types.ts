@@ -321,6 +321,8 @@ export interface NodeTake {
 }
 
 export interface VideoNodeParams {
+  /** A user-selected first-frame composition among ordinary Ref2va images, never an implicit cast portrait. */
+  anchorImage?: string | null;
   motion?: MotionGuide | null;
   mode: VideoMode;
   refImages: string[];
@@ -1069,7 +1071,7 @@ export const CanvasNodeSchema = z
     directorNode: DirectorNodeParamsSchema.nullable().optional(),
     stage3d: Stage3DNodeParamsSchema.nullable().optional(),
     shotMeta: z.object({ blocking: planSchema.nullish() }).passthrough().nullish(),
-    video: z.object({ motion: motionSchema.nullish() }).passthrough().nullish(),
+    video: z.object({ motion: motionSchema.nullish(), anchorImage: z.string().min(1).max(2048).nullish() }).passthrough().nullish(),
     takes: z.array(z.record(z.string(), z.unknown())).default([]),
     status: z.enum(['idle', 'queued', 'running', 'completed', 'failed']).default('idle'),
     stale: z.boolean().default(false),

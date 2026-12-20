@@ -221,7 +221,8 @@ export class SpaceLibrary {
       if(actor&&identityMode(actor)==='voice')throw Error(actor.name+' 为仅声音角色，不可分配实体工位');
       if(actor)a.owner=actor.name;
       a.entityId = actor?.id;
-      if (a.owner && !a.wardrobe) a.wardrobe = costume(a, actor?.description);
+      if (a.owner && !a.wardrobe)
+        a.wardrobe = costume(a, [actor?.faceAnchor, actor?.wardrobe?.[0], actor?.description].filter(Boolean).join(' '));
     }
     const checked=validateFloor(draft);
     if(checked.length)throw Error(checked.join('，'));

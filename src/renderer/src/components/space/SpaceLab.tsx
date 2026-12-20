@@ -34,6 +34,7 @@ import {
   normalizeSpaceError,
   seatLabel,
 } from '@shared/space/types';
+import { surveySchema } from '@shared/space/types';
 import { calibrate, costume, photoGround, roundM, seatsOf, validateFloor } from '@shared/space/floor';
 import { AgentPicker } from '../director/AgentPicker';
 import { DirectorInteraction } from '../DirectorInteraction';
@@ -335,6 +336,26 @@ export function SpaceLab({
       preview(0);
     });
   }
+  const planInput = useRef<HTMLInputElement>(null);
+  function usePlan(file: File) {
+    void task('核对工位与通道', async () => {
+      if (!photos.length || locked) throw Error('请先添加空间参考照片');
+      if (file.size > 180000) throw Error('平面参数超过 180 KB');
+      const result = surveySchema.safeParse(JSON.parse(await file.text()));
+      if (!result.success) throw Error('平面参数有误 · ' + result.error.issues[0].path.join('.'));
+      const survey = result.data;
+      const source = { photos, description: description.trim() || survey.title, agent: '本地平面参数',
+        model: '手动标定', seats: seatsOf(survey).map(seat => {
+          const actor = characters.find(r => identityMode(r) !== 'voice' && r.name === seat.owner);
+          return actor ? { ...seat, entityId: actor.id,
+            wardrobe: costume(seat, [actor.faceAnchor, actor.wardrobe?.[0], actor.description].filter(Boolean).join(' ')) } : seat;
+        }), survey };
+      const problems = validateFloor(source);
+      if (problems.length) throw Error(problems.join('，'));
+      load(source);
+      tell('已按平面参数重建，请在三维视图复核工位归属和机位。');
+    });
+  }
   function changeSeat(changed: Seat) {
     if (!draft || locked) return;
     show({ ...draft, seats: draft.seats.map((n) => (n.id === changed.id ? changed : n)) });
@@ -609,6 +630,12 @@ export function SpaceLab({
                 />
                 {!locked && (
                   <>
+                    <input ref={planInput} hidden type="file" accept=".json" onChange={e=>{
+                      const f = e.target.files?.[0]; e.target.value = ''; if (f) usePlan(f);
+                    }}/>
+                    <button className="sp-secondary" disabled={!photos.length} onClick={()=>planInput.current?.click()}>
+                      导入平面参数
+                    </button>
                     <button className="sp-primary" disabled={!photos.length || !ready} onClick={survey}>
                       <ScanLine size={16} />
                       {draft ? '重新分析照片' : '让导演分析空间'}

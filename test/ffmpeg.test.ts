@@ -21,6 +21,7 @@ import {
   formatSrt,
   subtitleLayout,
   wrapCjkLine,
+  videoEncoderArgs,
   type SubtitlePngRenderer,
 } from '../src/main/media/ffmpeg';
 
@@ -398,6 +399,12 @@ describe('FFmpeg resolution, managed download & media pipeline', () => {
   });
 
   it('wraps CJK and ASCII text by visual width without orphan characters', () => {
+    expect(videoEncoderArgs('h264_videotoolbox',1080*1920)).toContain('12M');
+    expect(videoEncoderArgs('h264_videotoolbox',576*1024)).toContain('4M');
+    const noOrphan = wrapCjkLine('一二三四五六七八九十一二三四！',14).split('\n');
+    expect(noOrphan).toHaveLength(2);
+    expect(noOrphan[1].length).toBeGreaterThan(4);
+    expect(wrapCjkLine('请确认，旧模块是否可以关闭了？', 12)).toContain('请确认，\n');
     expect(wrapCjkLine('准备发版！VideoFlow 实测完成', 18)).toBe('准备发版！VideoFlow 实测完成');
     expect(wrapCjkLine('一二三四五六七八九十一二三四五六七八九十', 18)).toContain('\n');
   });

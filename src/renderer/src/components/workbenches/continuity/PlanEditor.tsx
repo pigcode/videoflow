@@ -362,10 +362,10 @@ export function PlanEditor({
       <details open={!!guide} className="space-y-2 rounded-lg border border-[var(--line-default)] px-3 py-2">
         <summary className="cursor-pointer font-medium">
           H3 动作引导 ·{' '}
-          {guide ? (guide.kind === 'pose' ? '姿态' : guide.kind === 'rehearsal' ? '排练' : '深度') : '可选'}
+          {guide ? (guide.kind === 'dialogue' ? '对白' : guide.kind === 'pose' ? '姿态' : guide.kind === 'rehearsal' ? '排练' : '深度') : '可选'}
         </summary>
         <p className="text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-          {kind === 'rehearsal'
+          {kind === 'dialogue' ? '使用本镜的纯对白引导表演和口型，保留该音轨并随任务发送。无需另附控制视频。' : kind === 'rehearsal'
             ? '选一段同画幅的单人或双人排练，最长按本镜时长取 15 秒。本地转为 24 fps，去除音轨。生成时会把有真人画面的静音副本发送到所选 ComfyUI 提取姿态，需安装 SDPose 和 H3 Fun ControlNet。'
             : '使用同画幅、同长度的 24 fps 骨架或深度视频。需安装 H3 Fun ControlNet，生成时会上传到所选 ComfyUI。'}
         </p>
@@ -478,6 +478,7 @@ export function PlanEditor({
               value={kind}
               onChange={(e) => setKind(e.target.value as MotionGuide['kind'])}
             >
+              <option value="dialogue">独立对白</option>
               <option value="rehearsal">普通排练视频</option>
               <option value="pose">姿态视频</option>
               <option value="depth">深度视频</option>
@@ -499,6 +500,9 @@ export function PlanEditor({
                 </button>
               )}
             </div>
+            {guide.kind === 'dialogue' ? (
+              <audio className="w-full" controls src={createMediaUrl(seriesId, guide.path)} aria-label="本镜对白" />
+            ) : <>
             <video
               key={guide.path}
               className="max-h-48 w-full rounded-lg bg-[var(--bg-canvas)] object-contain"
@@ -525,6 +529,7 @@ export function PlanEditor({
                 }}
               />
             </label>
+            </>}
           </>
         )}
       </details>

@@ -10,6 +10,12 @@ import { frameSlots } from './frames';
 import { inputPortForEdge } from './studio-types';
 import { storyboardOrder } from './storyboard';
 
+/** A blank board can start with dialogue. Only compare its length against real picture. */
+export function dialogueTiming(video: number, audio: number, fps: number) {
+  if (!(video > 0 && audio > 0 && fps > 0) || Math.abs(video - audio) * fps <= 1 + 1e-6) return null;
+  return audio < video ? '尾部会补静音' : '超出部分会截去';
+}
+
 const MIN_SPEED = 0.25;
 const MAX_SPEED = 4.0;
 const MIN_TRANSITION_SEC = 0.1;

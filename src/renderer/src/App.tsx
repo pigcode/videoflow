@@ -258,6 +258,18 @@ export function App() {
     isInbox: boolean;
   } | null>(null);
   const [colabOpen, setColabOpen] = useState(false);
+  const [webLaunch, setWebLaunch] = useState(0);
+  useEffect(() => {
+    const take = async () => {
+      if (await window.videoflow.takeWebLaunch?.()) {
+        setWebLaunch(n => n + 1);
+        setColabOpen(true);
+      }
+    };
+    const stop = window.videoflow.onWebLaunch?.(take);
+    void take();
+    return stop;
+  }, []);
   const [relocateTarget, setRelocateTarget] = useState<SeriesIndexRow | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -1375,6 +1387,7 @@ export function App() {
 
       {colabOpen && (
         <ColabHubModal
+          launchA100={webLaunch}
           providers={providers}
           colabSessions={colabSessions}
           activeSeriesId={activeSeriesId}
@@ -1383,7 +1396,7 @@ export function App() {
           onInsertPluginNode={
             activeEpisodeTab ? (opts) => void handleInsertColabPluginNode(opts) : undefined
           }
-          onClose={() => setColabOpen(false)}
+          onClose={() => { setColabOpen(false); setWebLaunch(0); }}
           onRefreshAll={async () => { await Promise.all([refreshAllVoid(), refreshColabSessions()]); }}
           onNotify={showToast}
         />

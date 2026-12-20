@@ -268,6 +268,8 @@ export const IPC = {
   entitiesSetBatchStatus: 'entities:setBatchStatus',
   entitiesToggleBatchItemStar: 'entities:toggleBatchItemStar',
   characterEdit:'entities:characterEdit',
+  portraitPreview: 'entities:portrait-preview',
+  portraitChoose: 'entities:portrait-choose',
   entitiesImportAsset: 'entities:importAsset',
   entitiesPromoteAsset: 'entities:promoteAsset',
   entitiesRecycleTakeToBroll: 'entities:recycleTakeToBroll',
@@ -290,6 +292,9 @@ export const IPC = {
   colabStartComfyForward: 'colab:startComfyForward',
   colabStopForward: 'colab:stopForward',
   colabAttachWeb: 'colab:attachWeb',
+  webA100Launch: 'colab:webA100Launch',
+  webA100: 'colab:webA100',
+  webA100Progress: 'colab:webA100Progress',
   colabRunPluginNode: 'colab:runPluginNode',
   colabPoolSnapshot: 'colab:poolSnapshot',
   colabPoolSweep: 'colab:poolSweep',
@@ -307,6 +312,7 @@ export const IPC = {
   ordersImportBatch: 'orders:importBatch',
   ordersUsageSummary: 'orders:usageSummary',
   // media
+  windowRecording: 'media:windowRecording',
   mediaFfmpegStatus: 'media:ffmpegStatus',
   mediaSetFfmpegPaths: 'media:setFfmpegPaths',
   mediaDownloadFfmpeg: 'media:downloadFfmpeg',
@@ -510,6 +516,8 @@ export interface VideoflowApi {
   applyWorkflowTemplate(seriesId: string, episodeId: string, templateId: string, opts?: { canvasId?: string; offset?: { x: number; y: number } }): Promise<{ episode: EpisodeRecord; canvas: CanvasDocument }>;
   // entities & casting
   listEntities(seriesId: string): Promise<StoryEntity[]>;
+  previewPortrait(seriesId:string, request: { id:string; image:string; updatedAt:string; crop:'shoulders'|'tight' }):Promise<{token:string; preview:string}>;
+  choosePortrait(token:string, apply:boolean):Promise<{role:StoryEntity;portraitPath:string}|null>;
   editCharacters(seriesId:string,edits:import('./identity').CharacterEdit[]):Promise<EntitiesDocument>;
   mutateEntity(seriesId: string, op: EntityMutationOp): Promise<EntitiesDocument>;
   listCastBatches(seriesId: string): Promise<CastBatch[]>;
@@ -558,6 +566,10 @@ export interface VideoflowApi {
   colabStopSession(name: string): Promise<ColabSessionInfo>;
   colabStartComfyForward(opts: { name: string; gpu: ColabGpuTier; highMem?: boolean; remotePort?: number; localPort?: number }): Promise<ColabSessionInfo>;
   colabAttachWeb(name: string): Promise<ColabSessionInfo>;
+  takeWebLaunch(): Promise<boolean>;
+  onWebLaunch(listener: () => void): () => void;
+  webA100(action: 'start' | 'cancel' | 'open', name?: string): Promise<ColabSessionInfo | null>;
+  onWebA100Progress(listener: (text: string) => void): () => void;
   colabStopForward(name: string): Promise<ColabSessionInfo | null>;
   colabRunPluginNode(seriesId: string, episodeId: string, nodeId: string, canvasId?: string): Promise<{ take: NodeTake; outputPaths: string[]; stdout: string; stderr: string }>;
   interruptComfyEndpoint(baseUrl: string): Promise<{ ok: boolean; status: number }>;
@@ -587,6 +599,7 @@ export interface VideoflowApi {
   importBatchOutputs(seriesId: string, batchId: string, outputDir: string): Promise<BatchImportResult>;
   getUsageSummary(seriesId?: string): Promise<UsageSummary>;
   // media
+  windowRecording(action: 'start' | 'stop' | 'status'): Promise<number | null>;
   getFfmpegStatus(): Promise<FfmpegStatus>;
   setFfmpegPaths(opts: { manualFfmpeg?: string | null; manualFfprobe?: string | null }): Promise<FfmpegStatus>;
   downloadManagedFfmpeg(): Promise<FfmpegStatus>;

@@ -193,6 +193,26 @@ export function Roster({ detail, refresh, importFolder, message }: Props) {
       if (kind === 'Character') open(row);
     });
   }
+  const portraits = useRef<HTMLInputElement>(null);
+  const applyPortraits = (files: File[]) => run(async () => {
+    if (!files.length) return;
+    const pairs = files.map(file => {
+      const name = file.name.replace(/\.(png|jpe?g|webp)$/i, '').normalize('NFC');
+      const role = locked.find(e => e.name.normalize('NFC') === name);
+      if (!role?.identity?.face) throw Error('请按已锁定的出镜角色姓名命名，如「角色姓名.png」。未匹配 ' + name);
+      return { file, role };
+    });
+    if (new Set(pairs.map(p => p.role.id)).size !== pairs.length) throw Error('每人只可选择一张模型定型图');
+    if (!window.confirm('为 ' + pairs.map(p => p.role.name).join('、') + ' 启用新主图？将保留原照和声线，锁定版本会更新。')) return;
+    const edits = [];
+    for (const { role, file } of pairs) {
+      const image = await api.importAssetFile({ seriesId: s, entityId: role.id, target: 'cast', sourcePath: api.getPathForFile(file) });
+      edits.push({ id: role.id, updatedAt: role.updatedAt, action: 'replacePortrait' as const, portraitPath: image.assetPath });
+    }
+    await api.editCharacters(s, edits);
+    await refresh();
+    message('已更新 ' + edits.length + ' 张定型主图，原照在角色参考中保留');
+  });
   const lockMany = () =>
     void run(async () => {
       const choices = ready.filter((a) => bundle?.includes(a.id));
@@ -261,6 +281,15 @@ export function Roster({ detail, refresh, importFolder, message }: Props) {
             <FolderInput size={14} />
             导入角色包
           </button>
+        )}
+        {visible && locked.some(r => r.identity?.face) && (
+          <>
+            <input ref={portraits} type="file" hidden multiple accept=".jpg,.jpeg,.png,.webp"
+              onChange={event => { const selected = Array.from(event.target.files ?? []); event.target.value = ''; void applyPortraits(selected); }} />
+            <button type="button" className="id-button" disabled={busy}
+              title="选择已去除背景的头肩图，按角色姓名命名。自动保留原图与已锁定声线。"
+              onClick={() => portraits.current?.click()}><ImagePlus size={14} />导入去底定型图</button>
+          </>
         )}
         {visible && ready.length > 0 && (
           <button

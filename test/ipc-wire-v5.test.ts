@@ -585,6 +585,7 @@ describe('Wave 2A IPC/preload/provider/runtime wiring', () => {
       IPC.agentInteraction,
       IPC.evCanvasUpdated,
       IPC.evColabSessionUpdated,
+      IPC.webA100Progress,
       IPC.evOrdersUpdated,
       IPC.evQueuePaused,
       IPC.evPoolIdle,

@@ -1884,6 +1884,23 @@ export function StudioHome({
                               : undefined
                           }
                         >
+                          {d && !missing && !d.series.episodes.length && !d.entities.length && !row.isInbox && (
+                            <button type="button" className="vf-btn-ghost absolute right-2 top-3 rounded-md px-2 py-1 text-[11px] opacity-0 group-hover:opacity-100 focus:opacity-100"
+                              aria-label={'取消关联空文件夹 ' + row.name}
+                              onClick={async event => {
+                                event.stopPropagation();
+                                if (!window.confirm('取消关联「' + row.name + '」？磁盘文件保留，可随时重新关联。')) return;
+                                const snapshot = await window.videoflow.getSeriesDetail(row.seriesId);
+                                if (snapshot.series.episodes.length || snapshot.entities.length) {
+                                  window.alert('文件夹内容已有变化，请刷新后重试');
+                                  return;
+                                }
+                                await window.videoflow.deleteSeries(row.seriesId);
+                                await onRefreshAll();
+                              }}>
+                              取消关联
+                            </button>
+                          )}
                           <div className="absolute inset-x-3 bottom-2.5 flex items-end justify-between gap-2">
                             <span
                               className="vf-tabular truncate text-[11px]"

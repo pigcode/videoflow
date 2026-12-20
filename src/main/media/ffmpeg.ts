@@ -335,18 +335,19 @@ export async function probeMedia(ffprobePath: string, filePath: string): Promise
   };
 }
 
-export function videoEncoderArgs(encoder: string | null): string[] {
+export function videoEncoderArgs(encoder: string | null, pixels = 0): string[] {
+  const bitrate = pixels >= 1920 * 1080 ? '12M' : '4M';
   if (encoder === 'libx264') {
     return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p'];
   }
   if (encoder === 'h264_videotoolbox') {
-    return ['-c:v', 'h264_videotoolbox', '-b:v', '4M', '-pix_fmt', 'yuv420p'];
+    return ['-c:v', 'h264_videotoolbox', '-b:v', bitrate, '-pix_fmt', 'yuv420p'];
   }
   if (encoder === 'h264_mf') {
-    return ['-c:v', 'h264_mf', '-b:v', '4M', '-pix_fmt', 'yuv420p'];
+    return ['-c:v', 'h264_mf', '-b:v', bitrate, '-pix_fmt', 'yuv420p'];
   }
   if (encoder === 'libopenh264') {
-    return ['-c:v', 'libopenh264', '-b:v', '4M', '-pix_fmt', 'yuv420p'];
+    return ['-c:v', 'libopenh264', '-b:v', bitrate, '-pix_fmt', 'yuv420p'];
   }
   return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p'];
 }
@@ -406,7 +407,7 @@ export async function replacePicture(ff:FfmpegStatus,original:string,insert:stri
  try{
    const args=['-nostdin','-v','error','-i',original,'-ss',String(edit.sourceIn),'-t',String((end-start)/fps),'-i',insert,
     '-filter_complex',filter,'-map','[out]','-map','0:a:0','-map_metadata','-1',
-    ...videoEncoderArgs(ff.preferredEncoder).map(arg=>arg==='4M'&&width*height>=1920*1080?'12M':arg),
+    ...videoEncoderArgs(ff.preferredEncoder,width*height),
     '-c:a',base.audioCodec==='aac'?'copy':'aac','-movflags','+faststart',tmp];
    await execFileAsync(ff.ffmpegPath,args,{timeout:300000});
    const info=await probeMedia(ff.ffprobePath,tmp);
@@ -505,20 +506,32 @@ export function wrapCjkLine(text: string, maxUnits = 18): string {
   for (const para of text.split(/\r?\n/)) {
     const trimmed = para.trim();
     if (!trimmed) continue;
-    let buf = '';
-    let width = 0;
-    for (const ch of trimmed) {
-      const code = ch.codePointAt(0) ?? 0;
-      const w = code <= 0x7f ? 0.55 : 1.0;
-      if (buf && width + w > maxUnits) {
-        lines.push(buf);
-        buf = '';
-        width = 0;
+    const chars = Array.from(trimmed);
+    const units = chars.map((ch) => ch.codePointAt(0)! <= 0x7f ? 0.55 : 1);
+    let total = units.reduce((a, b) => a + b, 0);
+    const limit = Math.max(1, maxUnits);
+    let start = 0;
+    while (total > limit + 1e-6) {
+      const target = total / Math.ceil(total / limit);
+      let best = Infinity, at = start + 1, used = 0;
+      for (let j = start; j < chars.length - 1; j++) {
+        used += units[j];
+        if (used > limit + 1e-6) break;
+        const a = chars[j], b = chars[j+1];
+        // Prefer clauses and spaces. Leave room for a full last line, including punctuation.
+        let penalty = Math.abs(target - used);
+        if (/^[，。！？；：、…）》」』,.:;!?)]$/.test(b) || /^[（《「『(]$/.test(a)) penalty += limit * 2;
+        if (/[a-z0-9_]/i.test(a) && /[a-z0-9_]/i.test(b)) penalty += limit;
+        if (/[，。！？；：、,.?!\s]/.test(a)) penalty -= Math.min(4, used, total - used);
+        if (total - used > (Math.ceil(total / limit) - 1) * limit + 1e-6) penalty += limit * 3;
+        if (penalty < best) { best = penalty; at = j + 1; }
       }
-      buf += ch;
-      width += w;
+      lines.push(chars.slice(start, at).join('').trim());
+      for (let j = start; j < at; j++) total -= units[j];
+      start = at;
     }
-    if (buf) lines.push(buf);
+    const tail = chars.slice(start).join('').trim();
+    if (tail) lines.push(tail);
   }
   return lines.join('\n');
 }
@@ -798,10 +811,11 @@ async function normalizeShotSegment(
     for (let i = 0; i < overlays.length; i += 1) {
       const idx = nextInputIdx++;
       args.push('-i', overlays[i].path);
-      const start = Math.max(0, overlays[i].start).toFixed(3);
-      const end = Math.min(safeDur, overlays[i].end).toFixed(3);
+      // Millisecond rounding can shift both edges one frame at 24 fps.
+      const start = Math.max(0, Math.round(overlays[i].start * fps));
+      const end = Math.min(frames, Math.max(start + 1, Math.round(overlays[i].end * fps)));
       const outLabel = i === overlays.length - 1 ? '[vout]' : `[vov${i}]`;
-      parts.push(`${currentLabel}[${idx}:v]overlay=0:0:enable='gte(t,${start})*lt(t,${end})'${outLabel}`);
+      parts.push(`${currentLabel}[${idx}:v]overlay=0:0:enable='gte(n,${start})*lt(n,${end})'${outLabel}`);
       currentLabel = outLabel;
     }
     args.push('-filter_complex', parts.join(';'), '-map', '[vout]', '-map', audioMap);
@@ -820,7 +834,7 @@ async function normalizeShotSegment(
     '48000',
     '-ac',
     '2',
-    ...videoEncoderArgs(encoder),
+    ...videoEncoderArgs(encoder, width * height),
     // Keep PCM until the final encode. Per-segment AAC priming otherwise moves every cut.
     '-c:a', 'pcm_s16le',
     '-movie_timescale', '48000',
@@ -1002,7 +1016,7 @@ export async function renderMaster(
     }
     const last = segPaths.length - 1;
     args.push('-filter_complex', parts.join(';'), '-map', `[mergedV${last}]`, '-map', `[mergedA${last}]`,
-      ...videoEncoderArgs(opts.preferredEncoder), '-c:a', 'pcm_s16le', '-movie_timescale', '48000', '-t', String(cursor), concatPath);
+      ...videoEncoderArgs(opts.preferredEncoder, opts.width * opts.height), '-c:a', 'pcm_s16le', '-movie_timescale', '48000', '-t', String(cursor), concatPath);
     await execFileAsync(ffmpegPath, args, {timeout: 240_000});
   } else {
     const listPath = join(opts.workDir, 'concat.txt');
@@ -1089,7 +1103,7 @@ export async function renderMaster(
     args.push('-map', `${softSrtIdx}:s:0`, '-c:s', 'mov_text');
   }
   args.push(
-    ...(videoMap === '0:v:0' ? ['-c:v', 'copy'] : videoEncoderArgs(opts.preferredEncoder)),
+    ...(videoMap === '0:v:0' ? ['-c:v', 'copy'] : videoEncoderArgs(opts.preferredEncoder, opts.width * opts.height)),
     '-c:a',
     'aac',
     '-ar',

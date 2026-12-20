@@ -769,6 +769,37 @@ export class StudioStore {
     return (await this.readEntitiesDoc(root)).batches;
   }
 
+  async acceptPortrait(draft: import('../media/portrait').PortraitDraft) {
+    const {seriesId,request,sourceHash,bytes}=draft;
+    return this.withSeriesLock(seriesId,async()=>{
+      const root=this.requireSeriesRoot(seriesId);
+      let doc=await this.readEntitiesDoc(root);
+      const role=doc.entities.find(r=>r.kind==='Character'&&r.id===request.id);
+      if(!role||role.updatedAt!==request.updatedAt)throw Error('角色档案已变化，请重新预览');
+      const source=role.images.find(i=>i.id===request.image);
+      if(!source||await sha256File(resolveAssetAbsPath(root,source.assetPath))!==sourceHash)
+        throw Error('源图已变化，请重新预览');
+      const id=uuidv7();
+      const portraitPath='library/cast/'+role.id+'/portrait-'+id+'.png';
+      const file=resolveAssetAbsPath(root,portraitPath);
+      await writeFileAtomic(file,bytes);
+      try {
+        if(role.identity){
+          doc=await editCharacters(root,doc,[{id:role.id,updatedAt:role.updatedAt,action:'replacePortrait',portraitPath}]);
+        }else{
+          const now=new Date(Math.max(Date.now(),(Date.parse(role.updatedAt)||0)+1)).toISOString();
+          role.images.push({id,assetPath:portraitPath,role:'Candidate',label:'去背景定型',starred:false,createdAt:now});
+          role.updatedAt=doc.updatedAt=now;
+        }
+        await writeJsonAtomic(join(root,'library','entities.json'),doc);
+        return {role:doc.entities.find(e=>e.id===request.id)!,portraitPath};
+      }catch(e){
+        await rm(file,{force:true}).catch(()=>{});
+        throw e;
+      }
+    });
+  }
+
   async editCharacters(seriesId:string,changes:unknown){
     return this.withSeriesLock(seriesId,async()=>{
       const root=this.requireSeriesRoot(seriesId);

@@ -95,7 +95,7 @@ function rehearsalPose(wf: H3Graph) {
 // Fun ControlNet Union takes preprocessed IMAGE batches for either modality.
 // Preserve the reference and audio conditioning subgraph, patch only the model.
 function applyGuide(wf: H3Graph, guide?: MotionGuide | null, patch?: string) {
-  if (!guide) return wf;
+  if (!guide || guide.kind === 'dialogue') return wf;
   if (!guide.path || !Number.isFinite(guide.strength) || guide.strength <= 0 || guide.strength > 2)
     throw new Error('控制视频或强度无效');
   wf['101'] = { class_type: 'LoadVideo', inputs: { file: guide.path } };
@@ -309,8 +309,9 @@ export function buildMinimaxH3Ref2vaWorkflow(params: {
     };
     wf['9'].inputs.conditioning = ['115', 0];
   }
-  if(params.motion?.audioPath){
-    wf['111']={class_type:'LoadAudio',inputs:{audio:params.motion.audioPath}};
+  const speech = params.motion?.kind === 'dialogue' ? params.motion.path : params.motion?.audioPath;
+  if (speech) {
+    wf['111'] = { class_type: 'LoadAudio', inputs: { audio: speech } };
     wf['112']={class_type:'MiniMaxH3AddGuide',inputs:{
       positive:wf['9'].inputs.conditioning,latent:['8',1],audio_vae:['5',0],audio:['111',0],frame_idx:0,
     }};
@@ -695,13 +696,16 @@ export class ComfyUiProvider implements MediaProvider {
     if (req.motion) {
       if (req.customWorkflowJson) throw new Error('请在自定义工作流中自行配置控制视频，或选用内置 H3');
       const patch = ov?.controlPatch ?? DEFAULT_H3_WEIGHTS.controlPatch;
-      const need: Array<[string, string?, string?, string?]> = [
+      const dialogueOnly = req.motion.kind === 'dialogue';
+      if (dialogueOnly && (req.mode !== 'Ref2va' || req.motion.audioPath || req.motion.actionGuide))
+        throw Error('单独的对白引导需使用 H3 多参考，请勿重复选择对白');
+      const need: Array<[string, string?, string?, string?]> = dialogueOnly ? [] : [
         ['MiniMaxH3FunControlNetApply'],
         ['LoadVideo'],
         ['GetVideoComponents'],
         ['ModelPatchLoader', 'name', patch, 'model_patches'],
       ];
-      if(req.motion.audioPath)need.push(['MiniMaxH3AddGuide'],['LoadAudio']);
+      if (dialogueOnly || req.motion.audioPath) need.push(['MiniMaxH3AddGuide'], ['LoadAudio']);
       if (req.motion.kind === 'rehearsal')
         need.push(
           ['RTDETR_detect'],

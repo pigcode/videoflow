@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -50,6 +50,7 @@ print('ComfyUI', ready(), '已就绪，回到 VideoFlow 接入网页 GPU')`;
 
 const capability={present:'已找到',missing:'缺少依赖',unknown:'未能核实'};
 export function ColabHubModal({
+  launchA100 = 0,
   providers,
   colabSessions,
   activeSeriesId,
@@ -60,6 +61,7 @@ export function ColabHubModal({
   onRefreshAll,
   onNotify,
 }: {
+  launchA100?: number;
   providers: ProviderConfigRecord[];
   colabSessions: ColabSessionInfo[];
   activeSeriesId: string | null;
@@ -204,6 +206,32 @@ export function ColabHubModal({
   const localSessions = colabSessions.filter((s) => !s.web);
   const [webStatus, setWebStatus] = useState('');
   const [queriedSessions, setQueriedSessions] = useState(false);
+  useEffect(() => window.videoflow.onWebA100Progress?.(setWebStatus), []);
+  const startWeb = async (name?: string) => {
+    setBusyKey('web-start');
+    setWebStatus('检查当前账号上的网页 A100…');
+    try {
+      const session = await window.videoflow.webA100('start', name);
+      if (session?.forwardedUrl) {
+        setWebStatus('网页 A100 已接入 · H3 与 ControlNet 已就绪。可在镜头的「选择模型或算力」里使用。');
+        onNotify('网页 A100 准备完成');
+      }
+    } catch (e) {
+      setWebStatus(e instanceof Error ? e.message.replace(/^.*?Error: /, '') : String(e));
+    } finally {
+      setBusyKey(null);
+      setQueriedSessions(true);
+      await Promise.all([onRefreshAll(), refreshPoolSnapshot()]);
+    }
+  };
+  const startedFromLauncher = useRef(0);
+  useEffect(() => {
+    if (!launchA100 || startedFromLauncher.current === launchA100) return;
+    startedFromLauncher.current = launchA100;
+    setTab('cli');
+    if (!busyKey) void startWeb();
+    else if (busyKey !== 'web-start') setWebStatus('算力中心忙，请在当前操作结束后启动网页 A100。');
+  }, [launchA100, busyKey, startWeb]);
   const webAction = async (session?: ColabSessionInfo) => {
     setBusyKey(session ? 'web:' + session.name : 'web-refresh');
     setWebStatus('');
@@ -509,8 +537,23 @@ export function ColabHubModal({
                 </button>
               </div>
               <p className="text-[11px] leading-relaxed" style={{color:'var(--ink-secondary)'}}>
-                在原笔记本启动 ComfyUI（端口 8188），保持连接。此处只连接选中的运行时，释放 GPU 请回到 Colab 网页操作。
+                优先使用已连接的网页 A100。没有时打开 Colab，由你确认 GPU 并连接。首次安装约 57.7 GB，运行消耗现有额度。不会申请其他型号。
               </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={!!busyKey || !detection?.installed || !detection?.sshInstalled}
+                  title="准备独立环境、检查 H3 及 ControlNet 并接入本机"
+                  className="vf-btn-primary px-3.5 py-2 text-xs" onClick={() => void startWeb()}>
+                  <Play className="h-3.5 w-3.5" />
+                  {busyKey === 'web-start' ? '正在准备网页 A100' : '一键启动网页 A100'}
+                </button>
+                {busyKey === 'web-start' ? (
+                  <button type="button" className="vf-btn-ghost px-2 py-1 text-[11px]"
+                    onClick={() => void window.videoflow.webA100('cancel')}>停止准备</button>
+                ) : (
+                  <button type="button" className="vf-btn-dark px-2 py-1 text-[11px]"
+                    onClick={() => void window.videoflow.webA100('open')}>打开启动笔记本</button>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{color:'var(--ink-muted)'}}>
                 <button type="button" className="vf-btn-dark px-2 py-1" onClick={()=>void navigator.clipboard.writeText(startInstalled).then(()=>setWebStatus('已复制。请在同一个网页运行时的新代码单元中粘贴并执行。')).catch(()=>setWebStatus('无法复制，请使用配套笔记本第 3 单元。'))}>复制启动代码</button>
                 已安装但未运行时，在原笔记本执行。
@@ -535,6 +578,10 @@ export function ColabHubModal({
                     </div>}
                     <span className="font-mono text-[10px]" style={{color:'var(--ink-muted)'}}>{s.raw}{s.forwardedUrl ? ' · '+s.forwardedUrl:''}</span>
                   </div>
+                  {s.gpu === 'A100' && !s.forwardedUrl && webSessions.filter(r => r.gpu === 'A100').length > 1 && (
+                    <button type="button" disabled={!!busyKey} className="vf-btn-dark px-3 py-1 text-xs"
+                      onClick={() => void startWeb(s.name)}>在此卡启动</button>
+                  )}
                   <button type="button" disabled={busyKey!==null || (!s.forwardedUrl && (!detection?.sshInstalled || !!s.error))}
                     className={`${s.forwardedUrl?'vf-btn-dark':'vf-btn-primary'} px-3.5 py-1.5 text-[11px]`}
                     onClick={()=>void webAction(s)}>

@@ -15,6 +15,7 @@ import type {
   ComputeRunner,
 } from './types';
 
+import { chooseWebA100, startOnA100 } from './a100';
 import { checkWebComfy, isWebSession, webAssignment, withWebConfig } from './colab-web';
 
 const execFileAsync = promisify(execFile);
@@ -453,6 +454,24 @@ export class ColabCliRunner extends EventEmitter implements ComputeRunner {
         }),
       );
     }
+  }
+
+  async findWebA100(name?: string) {
+    const bin = this.requireColabBinary();
+    const { stdout } = await this.execFileFn(bin, ['sessions'], { timeout: 15_000 });
+    return chooseWebA100(stdout, name);
+  }
+
+  async prepareWebA100(name: string, resourcesDir: string, report: (text: string) => void, signal: AbortSignal) {
+    const target = await this.findWebA100(name);
+    const ssh = this.findBinaryFn('ssh');
+    const bin = this.requireColabBinary();
+    if (!target || !ssh || !/\b0\.8\.1\b/.test((await this.detect()).version ?? ''))
+      throw Error('网页启动需要 SSH 和 google-colab-cli 0.8.1');
+    await startOnA100({
+      target, ssh, resourcesDir, report, signal, spawn: this.spawnFn,
+      proxy: path => posixSingleQuote(bin) + ' --config ' + posixSingleQuote(path) + ' ssh --proxy-mode',
+    });
   }
 
   async startPortForward(opts: {

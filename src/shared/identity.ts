@@ -20,7 +20,8 @@ export const characterEdit = z
   .object({
     id: code,
     updatedAt: code,
-    action: z.enum(['save', 'lock', 'unlock']),
+    action: z.enum(['save', 'lock', 'unlock', 'replacePortrait']),
+    portraitPath: z.string().min(1).max(512).optional(),
     mode: z.enum(identityModes).optional(),
     aliases: z.array(z.string().trim().min(1).max(48)).max(28).optional(),
     faceId: code.optional(),

@@ -1,3 +1,8 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { localPortrait, preparePortrait, type PortraitDraft } from '../media/portrait';
+import { registerRecording } from '../media/window-recording';
+import { checkWebComfy } from '../compute/colab-web';
+import { a100Notebook } from '../compute/a100';
 import { constants as bufferLimits } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -130,6 +135,7 @@ const resolveInteractionSchema = z.object({
 });
 
 export interface IpcDeps {
+  takeWebLaunch?: () => boolean;
   db: VideoFlowDb;
   secrets: SecretStore;
   store: StudioStore;
@@ -170,6 +176,8 @@ export function registerIpcHandlers(deps: IpcDeps) {
     resourcesDir,
     managedFfmpegDir,
   } = deps;
+
+  registerRecording(deps.getFfmpegStatus);
 
   // Wire push events -> Renderer
   orders.on('order', (order) => broadcast(IPC.evOrdersUpdated, order));
@@ -427,6 +435,22 @@ export function registerIpcHandlers(deps: IpcDeps) {
 
   // ---- Entities & Casting ----
   ipcMain.handle(IPC.entitiesList, (_e, seriesId: string) => store.listEntities(seriesId));
+  const portraits = new WeakMap<Electron.WebContents,PortraitDraft>();
+  ipcMain.handle(IPC.portraitPreview,async ({sender},seriesId:string,request:unknown)=>{
+    portraits.delete(sender);
+    const draft=await preparePortrait(store,seriesId,request,(path,crop)=>localPortrait(resourcesDir,path,crop));
+    portraits.set(sender,draft);
+    return {token:draft.token,preview:'data:image/png;base64,'+draft.bytes.toString('base64')};
+  });
+  ipcMain.handle(IPC.portraitChoose, async ({sender},token:string,apply:boolean)=>{
+    const draft=portraits.get(sender);
+    if(!draft||draft.token!==token)throw Error('预览已过期，请重新去背景');
+    portraits.delete(sender);
+    if(apply!==true)return null;
+    const result=await store.acceptPortrait(draft);
+    broadcast(IPC.evCanvasUpdated,{seriesId:draft.seriesId,kind:'entities'});
+    return result;
+  });
   ipcMain.handle(IPC.characterEdit,async (_e,seriesId:string,edits:unknown)=>{
     const doc=await store.editCharacters(seriesId,edits);
     broadcast(IPC.evCanvasUpdated,{seriesId,kind:'entities'});return doc;
@@ -737,14 +761,38 @@ export function registerIpcHandlers(deps: IpcDeps) {
       }
     },
   );
-  ipcMain.handle(IPC.colabAttachWeb, async (_e, name: string) => {
+  const attachWeb = async (name: string, prepare?: { report: (text: string) => void; signal: AbortSignal }) => {
     const runner = deps.colabRunner;
     if (!runner || !activeColabPool) throw new Error('Colab 会话池未初始化');
     const task = uuidv7();
+    if (activeColabPool.isBusy(name)) throw Error('这台卡正在处理任务，未更改连接');
     const slot = await activeColabPool.attachWebSession(sanitizeSessionName(name), task);
+    let forwarding = false;
     try {
+      if (prepare) {
+        const { report, signal } = prepare;
+        const prior = await runner.getStatus(slot.name);
+        if (prior.web && prior.forwardedUrl) {
+          const status = await checkWebComfy(prior.forwardedUrl, () => !signal.aborted);
+          if (prior.gpu === 'A100' && /\bA100\b/i.test(status.device) && status.reference === 'present' && status.control === 'present') {
+            return { ...prior, webComfy: status };
+          }
+          if (status.pending || status.running) throw Error('这台网页卡正在执行任务，未更改连接');
+          await runner.stopPortForward(slot.name);
+          syncColabCliEndpoint(slot.name, 'A100', null, false);
+        }
+        signal.throwIfAborted();
+        await runner.prepareWebA100(slot.name, resourcesDir, report, signal);
+        signal.throwIfAborted();
+        report('正在核对设备并建立本机转发');
+      }
       const rate = await runner.singleSessionRate();
+      forwarding = true;
       const info = await runner.startPortForward({ name: slot.name, remotePort: 8188 });
+      if (prepare && (!/\bA100\b/i.test(info.webComfy?.device ?? '') || info.gpu !== 'A100' ||
+        info.webComfy?.control !== 'present' || info.webComfy.reference !== 'present')) {
+        throw Error('未确认 A100、H3 和 ControlNet 均已就绪，请检查运行时');
+      }
       if (!info.web || !info.forwardedUrl) throw new Error('未能建立网页 GPU 连接');
       const gpu = info.gpu as ColabGpuTier;
       syncColabCliEndpoint(slot.name, gpu, info.forwardedUrl, true, rate);
@@ -757,11 +805,51 @@ export function registerIpcHandlers(deps: IpcDeps) {
       if (!probe.ok) throw new Error('网页上的 ComfyUI 未就绪，请检查 8188 端口和任务队列');
       return info;
     } catch (error) {
-      await runner.stopPortForward(slot.name);
-      syncColabCliEndpoint(slot.name, 'A100', null, false);
+      if (forwarding) {
+        await runner.stopPortForward(slot.name);
+        syncColabCliEndpoint(slot.name, 'A100', null, false);
+      }
       throw error;
     } finally {
       activeColabPool.markIdle(slot.name, task);
+    }
+  };
+  ipcMain.handle(IPC.colabAttachWeb, (_e, name: string) => attachWeb(name));
+  ipcMain.handle(IPC.webA100Launch, () => deps.takeWebLaunch?.() ?? false);
+  let pendingA100: AbortController | null = null;
+  ipcMain.handle(IPC.webA100, async (event, action: unknown, name?: string) => {
+    if (action === 'cancel') { pendingA100?.abort(); return null; }
+    if (action === 'open') { await shell.openExternal(a100Notebook); return null; }
+    if (action !== 'start' || (name !== undefined && typeof name !== 'string')) throw Error('启动参数无效');
+    if (pendingA100) throw Error('已经在准备网页 A100');
+    const runner = deps.colabRunner;
+    if (!runner) throw Error('请先安装 Colab CLI');
+    const job = pendingA100 = new AbortController();
+    const cancel = () => job.abort();
+    const report = (text: string) => { if (!event.sender.isDestroyed()) event.sender.send(IPC.webA100Progress, text); };
+    event.sender.once('destroyed', cancel);
+    try {
+      let target = await runner.findWebA100(name);
+      job.signal.throwIfAborted();
+      if (!target) {
+        await shell.openExternal(a100Notebook);
+        report('请在打开的 Colab 网页确认 A100 并点连接。VideoFlow 会自动准备环境，无需重复运行单元。');
+        const until = Date.now() + 10 * 60_000;
+        while (!target && Date.now() < until) {
+          await delay(5500, undefined, { signal: job.signal });
+          target = await runner.findWebA100();
+        }
+      }
+      if (!target) throw Error('仍未检测到网页 A100，请核对账号和 GPU 型号。未申请其他卡。');
+      job.signal.throwIfAborted();
+      report('已定位网页 A100，正在核对 ComfyUI 和模型');
+      return await attachWeb(target.name, { signal: job.signal, report });
+    } catch (err) {
+      if (job.signal.aborted) throw Error('已停止本次准备，保留网页运行时', { cause: err });
+      throw err;
+    } finally {
+      event.sender.off('destroyed', cancel);
+      pendingA100 = null;
     }
   });
   ipcMain.handle(IPC.colabStopForward, async (_e, name: string) => {

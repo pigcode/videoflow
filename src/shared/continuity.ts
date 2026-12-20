@@ -14,7 +14,7 @@ export const repairSchema = z.object({
 });
 export type PictureRepair = z.infer<typeof repairSchema>;
 export const motionSchema = z.object({
-  kind: z.enum(['pose', 'depth', 'rehearsal']),
+  kind: z.enum(['pose', 'depth', 'rehearsal', 'dialogue']),
   path: z.string().min(1),
   strength: z.number().min(0.01).max(2),
   audioPath: z.string().min(1).max(512).optional(),

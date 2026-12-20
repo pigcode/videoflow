@@ -13,6 +13,7 @@ import {
 import type { SeriesDetail } from '@shared/studio-types';
 import type { ThemeMode } from '../theme';
 import type { AssetSubTab } from './CastingGalleryView';
+import { WindowRecorder } from './WindowRecorder';
 import { ThemeToggle } from './ThemeToggle';
 
 export type OpenTab =
@@ -448,6 +449,7 @@ export function TopTabBar({
 
       {/* Right: compact Colab dot pill, Queue icon, ThemeToggle */}
       <div className="titlebar-no-drag flex shrink-0 items-center gap-1 text-xs">
+        <WindowRecorder />
         <button
           type="button"
           onClick={onOpenColabHub}

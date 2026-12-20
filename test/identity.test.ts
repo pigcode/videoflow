@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { VideoFlowDb } from '../src/main/db';
+import { preparePortrait } from '../src/main/media/portrait';
+import { dialogueTiming } from '@shared/timeline';
 import { StudioStore, sha256File } from '../src/main/studio/store';
 import {
   autoCast,
@@ -119,6 +121,67 @@ async function setup(lock = true) {
   };
 }
 describe('固定角色', () => {
+  it('对白可以先于画面导入，只有真实片长相差超过一帧才提示', () => {
+    expect(dialogueTiming(0, 275, 24)).toBeNull();
+    expect(dialogueTiming(275, 275 + 1 / 24, 24)).toBeNull();
+    expect(dialogueTiming(275, 265, 24)).toContain('补静音');
+    expect(dialogueTiming(275, 279, 24)).toContain('截去');
+  });
+  it('预览不改档，接受后才选择新主图并保留声音，不能重复接受过期版本', async () => {
+    const { roles, root, store, s } = await setup();
+    const [role] = roles;
+    const request = { id: role.id, image: role.identity!.face!.id, updatedAt: role.updatedAt, crop: 'tight' };
+    const result = await preparePortrait(store, s, request, async (file, crop) => {
+      expect(file).toBe(join(root, role.identity!.face!.path));
+      expect(crop).toBe('tight');
+      return Buffer.concat([readFileSync(file), Buffer.from('cutout')]);
+    });
+    expect((await store.listEntities(s))[0]).toEqual(role);
+    const accepted = await store.acceptPortrait(result);
+    expect(accepted.role.identity?.voice).toEqual(role.identity?.voice);
+    expect(accepted.role.identity?.version).toBe(role.identity!.version + 1);
+    expect(faceFor(accepted.role)).toBe(accepted.portraitPath);
+    expect(accepted.role.images.find((e) => e.id === request.image)?.role).toBe('Angle');
+    await expect(store.acceptPortrait(result)).rejects.toThrow('已变化');
+  });
+  it('未锁定的定型照保持候选状态，拒绝未绑定图与预览之后被换过的文件', async () => {
+    const { roles, root, store, s } = await setup(false);
+    const [role] = roles;
+    const request = { id: role.id, image: role.images[0].id, updatedAt: role.updatedAt, crop: 'shoulders' };
+    const run = async (file: string) => Buffer.concat([readFileSync(file), Buffer.from('variant')]);
+    await expect(preparePortrait(store, s, { ...request, image: '../missing.png' }, run)).rejects.toThrow(
+      '已有的定妆照',
+    );
+    const result = await preparePortrait(store, s, request, run);
+    const { role: updated, portraitPath } = await store.acceptPortrait(result);
+    expect(updated.identity).toBeUndefined();
+    expect(faceFor(updated)).toEqual(faceFor(role));
+    expect(updated.images.find((e) => e.assetPath === portraitPath)?.role).toBe('Candidate');
+    const next = await preparePortrait(store, s, { ...request, updatedAt: updated.updatedAt }, run);
+    writeFileSync(join(root, role.images[0].assetPath), Buffer.from('modified'));
+    await expect(store.acceptPortrait(next)).rejects.toThrow('源图已变化');
+  });
+  it('替换去底主图保留原照和声音，按锁定版本同步更新', async () => {
+    const { roles, root, store, s } = await setup();
+    const [person] = roles;
+    const f = 'library/cast/' + person.id + '/isolated.png';
+    mkdirSync(join(root, 'library/cast', person.id), { recursive: true });
+    const old = readFileSync(join(root, person.identity!.face!.path));
+    writeFileSync(join(root, f), Buffer.concat([old, Buffer.from('test')]));
+    const change = { id: person.id, updatedAt: person.updatedAt, action: 'replacePortrait', portraitPath: f };
+    await expect(store.editCharacters(s, [{ ...change, portraitPath: 'other.png' }])).rejects.toThrow(
+      '角色目录',
+    );
+    const result = (await store.editCharacters(s, [change])).entities[0];
+    expect(result.identity?.face?.path).toBe(f);
+    expect(result.identity?.version).toBe(2);
+    expect(result.identity?.voice).toEqual(person.identity?.voice);
+    expect(result.images.some((p) => p.role === 'Angle' && p.assetPath === person.identity?.face?.path)).toBe(
+      true,
+    );
+    expect((await store.generationContext(s)).identityErrors).toBeUndefined();
+    await expect(store.editCharacters(s, [change])).rejects.toThrow('角色档案已变化');
+  });
   it('导入带编号的角色档案时补全已有手建人物，保留 ID，锁定后重导不能覆盖照片和声线', async () => {
     const { roles, first, bank, root, store, s } = await setup();
     expect(roles).toHaveLength(3);

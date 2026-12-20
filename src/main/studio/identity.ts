@@ -52,6 +52,23 @@ export async function editCharacters(root: string, document: EntitiesDocument, r
     const e = copy.entities.find((x) => x.kind === 'Character' && x.id === q.id);
     if (!e || e.updatedAt !== q.updatedAt) throw Error('角色档案已变化，请刷新共享库');
     const stamp = new Date(Math.max(Date.now(), (Date.parse(e.updatedAt) || 0) + 1)).toISOString();
+    if (q.action === 'replacePortrait') {
+      if (!e.identity?.face || e.identity.mode === 'voice') throw Error(e.name + ' 需先锁定原定妆主图');
+      const path = q.portraitPath;
+      if (!path || !path.startsWith('library/cast/' + e.id + '/') || /[/\\]/.test(path.slice(('library/cast/' + e.id + '/').length)))
+        throw Error('请使用当前角色目录中的定型图');
+      await verifyProfile(root, e);
+      const face = await pin(root, 'portrait-' + (e.identity.version + 1), path, true);
+      if (e.identity.face.hash === face.hash) throw Error(e.name + ' 的新定型图与当前主图相同');
+      for (const photo of e.images) {
+        if (photo.role === 'Primary') photo.role = 'Angle';
+      }
+      e.identityVersion = e.identity.version + 1;
+      e.identity = { ...e.identity, version: e.identityVersion, lockedAt: stamp, face };
+      e.images.unshift({ id: face.id, assetPath: path, role: 'Primary', starred: true, label: '去背景定型', createdAt: stamp });
+      e.updatedAt = stamp;
+      continue;
+    }
     if (q.action === 'unlock') {
       if (!e.identity) throw Error('此角色未锁定');
       e.identityVersion = e.identity.version;

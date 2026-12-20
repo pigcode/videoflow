@@ -13,3 +13,6 @@ coverage/
 
 # Local CLI state and session history
 .omc/
+
+# Locally compiled optional macOS portrait helper
+resources/bin/videoflow-portrait

@@ -49,6 +49,7 @@ export function RoleEditor({ s, role, refresh, close, message }: Props) {
     [error, fail] = useState(''),
     [confirm, ask] = useState<'unlock' | 'delete'>();
   const [view, inspect] = useState(role.images.find((a) => a.id === face)?.id ?? role.images[0]?.id);
+  const [matte, setMatte] = useState<{ token: string; preview: string; crop: 'shoulders' | 'tight' }>();
   const locked = r.identity;
   const picture = r.images.find((a) => a.id === view);
   const sample = r.voiceAnchors.find((v) => v.id === voice);
@@ -157,6 +158,103 @@ export function RoleEditor({ s, role, refresh, close, message }: Props) {
     selectVoice(next.voiceAnchors.find((a) => a.assetPath === ref.assetPath)!.id);
     await refresh();
   }
+  const previewMatte = (crop: 'shoulders' | 'tight') =>
+    handle(async () => {
+      if (!picture) return;
+      ask(undefined);
+      const result = await api.previewPortrait(s, {
+        id: r.id,
+        updatedAt: r.updatedAt,
+        image: picture.id,
+        crop,
+      });
+      setMatte({ ...result, crop });
+    });
+  const discard = () => {
+    if (busy || !matte) return;
+    void api.choosePortrait(matte.token, false).catch(() => {});
+    setMatte(undefined);
+    fail('');
+  };
+  if (matte && picture)
+    return (
+      <ModalShell
+        title={r.name + ' · 去背景定型'}
+        subtitle="在本机处理。检查发丝、下巴和眼镜边缘，避免把手持道具带进下一场。"
+        maxWidthClass="max-w-4xl"
+        onClose={discard}
+      >
+        <div className="vf-identity vf-role-edit">
+          <div className="id-columns">
+            <section>
+              <div className="id-big">
+                <img src={media(picture.assetPath)} alt={r.name + ' 选中的参考图'} />
+              </div>
+              <p className="pt-2">原照会保留在参考图里</p>
+            </section>
+            <section>
+              <div className="id-big">
+                <img src={matte.preview} alt={r.name + ' 去背景预览'} />
+              </div>
+              <div className="id-row pt-2">
+                {(['shoulders', 'tight'] as const).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-pressed={c === matte.crop}
+                    className={'id-button' + (c === matte.crop ? ' id-main' : '')}
+                    disabled={busy || c === matte.crop}
+                    onClick={() => void previewMatte(c)}
+                  >
+                    {c === 'tight' ? '只留头部' : '保留头肩'}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+          {error && (
+            <p className="id-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="id-footer">
+            <p className="id-grow">
+              {locked
+                ? '将锁定为 V' + (locked.version + 1) + '，声线和已有镜头保留。'
+                : '生成一张新参考图，保存角色档案后启用。'}
+            </p>
+            <button type="button" className="id-button" onClick={discard} disabled={busy}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="id-button id-main"
+              disabled={busy}
+              onClick={() =>
+                void handle(async () => {
+                  try {
+                    const result = await api.choosePortrait(matte.token, true);
+                    if (!result) throw Error('请重新生成去背景预览。');
+                    const img = result.role.images.find((item) => item.assetPath === result.portraitPath)!;
+                    update(result.role);
+                    inspect(img.id);
+                    selectFace(img.id);
+                    await refresh();
+                    message(
+                      locked ? r.name + ' 已启用去背景主图，保留原照与声线' : '已选为定妆主图，请保存档案',
+                    );
+                  } finally {
+                    setMatte(undefined);
+                  }
+                })
+              }
+            >
+              {busy ? '正在处理…' : locked ? '启用并锁定新主图' : '使用这张定型图'}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+    );
   const ready = (mode === 'voice' || !!face) && (mode === 'silent' || !!voice);
   return (
     <ModalShell
@@ -196,6 +294,7 @@ export function RoleEditor({ s, role, refresh, close, message }: Props) {
                       title={im.label || '参考图 ' + (i + 1)}
                       aria-label={'查看参考图 ' + (i + 1)}
                       aria-pressed={view === im.id}
+                      disabled={busy}
                       onClick={() => inspect(im.id)}
                     >
                       <img src={media(im.assetPath)} alt={im.label || '参考图'} />
@@ -208,6 +307,17 @@ export function RoleEditor({ s, role, refresh, close, message }: Props) {
                     <span className="id-truncate">
                       {face === picture.id ? '当前主图' : (picture.label ?? '参考图')}
                     </span>
+                  )}
+                  {picture && picture.role !== 'Sheet' && (
+                    <button
+                      className="id-small"
+                      type="button"
+                      disabled={busy}
+                      title="在本机分离人像，核对后再启用。需要支持此功能的 macOS 版本。"
+                      onClick={() => void previewMatte('shoulders')}
+                    >
+                      去背景定型
+                    </button>
                   )}
                   {picture && !locked && face !== picture.id && (
                     <button className="id-small" disabled={busy} onClick={() => selectFace(picture.id)}>

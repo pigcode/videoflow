@@ -45,6 +45,7 @@ import FrameDesk from './director/FrameDesk';
 import {SpaceLab} from './space/SpaceLab';
 import type {SpaceLaunch} from '@shared/space/types';
 import { DirectorPanel } from './DirectorPanel';
+import { ShotSheetDialog } from './ShotSheetDialog';
 import { TimelineEditor } from './TimelineEditor';
 import { VideoFlowMark } from './TopTabBar';
 import { InteractiveWorkbench } from './workbenches/InteractiveWorkbench';
@@ -155,6 +156,7 @@ export function EpisodeWorkspace({
   const [lab,openLab]=useState<SpaceLaunch>();
   const [stillNode,showStill]=useState<string>();
   const block=stillNode?canvas.nodes.find(n=>n.id===stillNode)?.shotMeta?.blocking:undefined;
+  const [sheetOpen, openSheet] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
   const [externalPanel, setExternalPanel] = useState<ExternalCanvasPanel>('none');
   const [activeWorkbench, setActiveWorkbench] = useState<ActiveWorkbench>(
@@ -521,6 +523,8 @@ export function EpisodeWorkspace({
 
   return (
     <ReactFlowProvider>
+      {sheetOpen && <ShotSheetDialog key={canvas.id} doc={canvas} cast={detail.entities} sessions={colabSessions}
+        changed={onCanvasUpdated} close={()=>openSheet(false)} refresh={async()=>{await onOrdersUpdated();await onRefreshEpisodeAndCanvas();}} notify={onNotify} />}
       {lab&&<SpaceLab scope={{seriesId:detail.series.id,episodeId:episode.id,canvasId:canvas.id}}
         width={episode.master.width} height={episode.master.height} options={lab} nodes={canvas.nodes} characters={detail.entities.filter(e=>e.kind==='Character')}
         close={()=>openLab(undefined)} settings={()=>{openLab(undefined);sessionStorage.setItem('vf.settings.open','agents');onOpenSettings?.()}}
@@ -673,6 +677,8 @@ export function EpisodeWorkspace({
               </span>
             </div>
 
+            <button type="button" className="vf-btn-dark h-8 rounded-full px-3 text-[11px]"
+              onClick={() => openSheet(true)}><ClipboardCheck size={14} />整集拍摄</button>
             <button
               type="button"
               onClick={onToggleQueue}

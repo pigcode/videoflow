@@ -64,9 +64,14 @@ export function roomsOf(s: Survey) {
 }
 export function costume(s: Seat, text = '') {
   const short = /(?:短发|寸头|剃短)/.test(text),
-    long = /(?:长发|长卷发|刘海|马尾|盘发)/.test(text);
-  const hair: 'long' | 'short' = short ? 'short' : long ? 'long' : s.side === 'window' ? 'long' : 'short';
-  const cloth = /(?:深蓝|海军蓝|藏青|藏蓝)/.test(text)
+    long = /(?:长发|长卷发|刘海|马尾|盘发|齐肩)/.test(text);
+  const hair: 'long' | 'short' = long && /齐肩|马尾|盘发/.test(text)
+    ? 'long' : short ? 'short' : long ? 'long' : s.side === 'window' ? 'long' : 'short';
+  const cloth = /军绿|橄榄绿/.test(text) ? '#526047'
+    : /白商务衬衫|白衬衫/.test(text) ? '#e8ecec'
+    : /燕麦|灰褐/.test(text) ? '#b59f8d'
+    : /炭黑|深炭灰/.test(text) ? '#36383b'
+    : /(?:深蓝|海军蓝|藏青|藏蓝)/.test(text)
     ? '#223a58'
     : /(?:奶油|米色|米杏|米白)/.test(text)
       ? '#ecdec2'
@@ -80,7 +85,7 @@ export function costume(s: Seat, text = '') {
   return {
     hair,
     cloth,
-    glasses: /眼镜/.test(text) && !/(?:无|不戴|没有|去掉).{0,2}眼镜/.test(text),
+    glasses: /眼镜/.test(text) && !/(?:无(?!框)|不戴|没有|去掉).{0,3}眼镜/.test(text),
     badge: /工牌/.test(text) && !/(?:无|不戴|没有|去掉).{0,2}工牌/.test(text),
   };
 }

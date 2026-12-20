@@ -167,8 +167,10 @@ export function resolveNodeInputs(
     }
     promptParts.push(blockingPrompt(plan));
   }
-  const anchorIndex =
-    (plan?.entry === 'continuous' || node.video?.motion?.anchorFrame!==undefined) && plan?.keyframePath && !firstFrame
+  const manual = node.video?.mode === 'Ref2va' && !plan && node.video.anchorImage;
+  const anchorIndex = manual
+    ? node.video!.refImages.indexOf(manual)
+    : (plan?.entry === 'continuous' || node.video?.motion?.anchorFrame!==undefined) && plan?.keyframePath && !firstFrame
       ? refImages.indexOf(plan.keyframePath)
       : -1;
   const effectivePrompt = promptParts.join('\n\n');
@@ -229,9 +231,12 @@ export function preflightShot(
     errors.push('提示词不能为空');
   }
 
+  if (node.video?.mode === 'Ref2va' && node.video.anchorImage && !node.shotMeta?.blocking &&
+      (resolved.anchorIndex == null || resolved.refImages[resolved.anchorIndex] !== node.video.anchorImage))
+    errors.push('接镜首帧已移除，请重新选择参考图');
   const references: [string, string[]][] = [
     ['动作完成帧', node.video?.motion?.actionGuide ? [node.video.motion.actionGuide.path] : []],
-    ['控制视频', node.video?.motion ? [node.video.motion.path] : []],
+    [node.video?.motion?.kind === 'dialogue' ? '独立对白' : '控制视频', node.video?.motion ? [node.video.motion.path] : []],
     ['对白时间引导', node.video?.motion?.audioPath ? [node.video.motion.audioPath] : []],
     ['参考图', resolved.refImages],
     ['声线音频', resolved.refAudios],
@@ -300,7 +305,11 @@ export function preflightShot(
       if(video.motion.audioPath&&!/\.(?:wav|m4a|mp3|flac|ogg)$/i.test(video.motion.audioPath))errors.push('对白时间引导需要音频文件');
       if (video.customWorkflowJson || !['Ref2va', 'Fl2va', 'I2v', 'T2v'].includes(video.mode))
         errors.push('控制视频需使用内置 H3 工作流');
-      if (!/\.(?:mp4|mov|webm)$/i.test(video.motion.path)) errors.push('控制视频需要 MP4、MOV 或 WebM 文件');
+      if (video.motion.kind === 'dialogue') {
+        if (video.mode !== 'Ref2va' || video.motion.audioPath || video.motion.actionGuide)
+          errors.push('独立对白需使用 H3 多参考模式，不能叠加其他对白或动作完成图');
+        if (!/\.(?:wav|aac|mp3|m4a|ogg|flac)$/i.test(video.motion.path)) errors.push('请选择有效的对白音频');
+      } else if (!/\.(?:mp4|mov|webm)$/i.test(video.motion.path)) errors.push('控制视频需要 MP4、MOV 或 WebM 文件');
       if (video.lengthFrames / video.fps > 15 || video.lengthFrames / video.fps < 5)
         warnings.push('H3 控制视频建议为 5 到 15 秒');
     }

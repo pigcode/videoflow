@@ -418,6 +418,20 @@ export function ContinuityWorkbench({
   function importGuide(kind: MotionGuide['kind']) {
     void task('核对控制视频', async () => {
       if (!node?.video) return;
+      if (kind === 'dialogue') {
+        const sourcePath = await api.openFile({
+          title: '选择本镜对白',
+          filters: [{ name: '音频', extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg'] }],
+        });
+        if (!sourcePath) return;
+        const { assetPath } = await api.importAssetFile({ seriesId, episodeId, sourcePath, target: 'episode_audio' });
+        const audio = await api.probeMedia(seriesId, assetPath);
+        if (!audio.hasAudio || !audio.durationSec) throw Error('音轨无法读取');
+        if (Math.abs(audio.durationSec - node.video.lengthFrames / node.video.fps) > 0.08)
+          onNotify('对白与本镜时长不同，请检查出入点，避免截断台词');
+        guide({ kind, path: assetPath, strength: 1 });
+        return;
+      }
       if (kind === 'rehearsal') {
         const result = await api.prepareRehearsal(await request());
         if (!result) return;

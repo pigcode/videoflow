@@ -14,6 +14,7 @@ import { DirectorRuntime } from './director/runtime';
 import { runPhase0Smoke } from './director/smoke';
 import { registerIpcHandlers } from './ipc';
 import { currentPlatformKey, loadFfmpegManifest, probeCapabilities, resolveFfmpeg } from './media/ffmpeg';
+import { stopRecording } from './media/window-recording';
 import { ElectronSubtitleRenderer } from './media/subtitle-renderer';
 import { registerStudioTools } from './mcp/studio-tools';
 import { LocalMcpServer, registerPhase0Tools } from './mcp/server';
@@ -48,6 +49,7 @@ async function cleanupResources(): Promise<void> {
     return;
   }
   reviewService?.stop();
+  await stopRecording();
   const activeOrders = orderManager;
   const activeSub = subtitleRenderer;
   const activeColabPool = colabPool;
@@ -114,14 +116,20 @@ function createMainWindow(isDark: boolean): BrowserWindow {
 }
 
 async function bootstrap(): Promise<void> {
-  if (!app.requestSingleInstanceLock()) {
+  let launchA100 = process.argv.includes('--web-a100');
+  if (!app.requestSingleInstanceLock({ launchA100 })) {
     app.exit(0);
     return;
   }
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, _argv, _directory, extra) => {
+    const requested = (extra as { launchA100?: unknown } | null)?.launchA100 === true;
+    if (requested) launchA100 = true;
     const win = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.isVisible());
     if (win?.isMinimized()) win.restore();
-    if (win) win.focus();
+    if (win) {
+      win.focus();
+      if (requested) win.webContents.send(IPC.webA100Launch);
+    }
     else if (app.isReady()) app.emit('activate', {}, false);
   });
   await app.whenReady();
@@ -284,7 +292,12 @@ async function bootstrap(): Promise<void> {
         director,
         mcpServer: localMcp,
         agentClient: worker,
-        subtitleRenderer: subRenderer,
+        takeWebLaunch: () => {
+      const requested = launchA100;
+      launchA100 = false;
+      return requested;
+    },
+    subtitleRenderer: subRenderer,
         resourcesDir,
         managedFfmpegDir,
         getFfmpegStatus,

@@ -1110,7 +1110,10 @@ export function NodeInspectorDrawer({
                     </span>
                     <button
                       type="button"
-                      onClick={() => void updateVideo({ refImages: node.video!.refImages.filter((x) => x !== rel) })}
+                      onClick={() => void updateVideo({
+                        refImages: node.video!.refImages.filter((x) => x !== rel),
+                        ...(node.video?.anchorImage === rel ? { anchorImage: null } : {}),
+                      })}
                       className="absolute right-0.5 top-0.5 hidden cursor-pointer rounded px-1 text-[9px] text-white group-hover:block"
                       style={{ background: 'var(--bg-scrim)' }}
                     >
@@ -1119,6 +1122,20 @@ export function NodeInspectorDrawer({
                   </div>
                 ))}
               </div>
+              {node.video.mode === 'Ref2va' && !node.shotMeta?.blocking &&
+                (node.video.refImages.length > 0 || node.video.anchorImage) && (
+                <label className="block space-y-1 text-[11px] text-[var(--ink-secondary)]">
+                  <span>接镜首帧</span>
+                  <select className="vf-select w-full px-2 py-1.5" aria-label="接镜首帧"
+                    value={node.video.anchorImage ?? ''}
+                    onChange={(e) => void updateVideo({anchorImage:e.target.value || null})}>
+                    <option value="">不指定，按提示词构图</option>
+                    {node.video.refImages.map((rel,i) =>
+                      <option key={rel} value={rel}>P{i+1} · {rel.split('/').pop()}</option>)}
+                  </select>
+                  <span className="block leading-relaxed">同机位续拍可选上一镜尾帧。换机位时选新构图。共享库人脸只用于定型。</span>
+                </label>
+              )}
             </div>}
 
             {/* Ref Audios */}

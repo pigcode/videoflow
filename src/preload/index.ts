@@ -59,6 +59,8 @@ const api: VideoflowApi = {
   applyWorkflowTemplate: (seriesId, episodeId, templateId, opts) => ipcRenderer.invoke(IPC.templatesApply, seriesId, episodeId, templateId, opts),
   // entities & casting
   listEntities: (seriesId) => ipcRenderer.invoke(IPC.entitiesList, seriesId),
+  previewPortrait: (seriesId, request) => ipcRenderer.invoke(IPC.portraitPreview, seriesId, request),
+  choosePortrait: (token, apply) => ipcRenderer.invoke(IPC.portraitChoose, token, apply),
   editCharacters:(seriesId,edits)=>ipcRenderer.invoke(IPC.characterEdit,seriesId,edits),
   mutateEntity: (seriesId, op) => ipcRenderer.invoke(IPC.entitiesMutate, seriesId, op),
   listCastBatches: (seriesId) => ipcRenderer.invoke(IPC.entitiesListBatches, seriesId),
@@ -85,6 +87,10 @@ const api: VideoflowApi = {
   colabStartSession: (opts) => ipcRenderer.invoke(IPC.colabStartSession, opts),
   colabStopSession: (name) => ipcRenderer.invoke(IPC.colabStopSession, name),
   colabStartComfyForward: (opts) => ipcRenderer.invoke(IPC.colabStartComfyForward, opts),
+  takeWebLaunch: () => ipcRenderer.invoke(IPC.webA100Launch),
+  onWebLaunch: (listener) => subscribe(IPC.webA100Launch, listener),
+  webA100: (action, name) => ipcRenderer.invoke(IPC.webA100, action, name),
+  onWebA100Progress: (listener) => subscribe(IPC.webA100Progress, listener),
   colabAttachWeb: (name) => ipcRenderer.invoke(IPC.colabAttachWeb, name),
   colabStopForward: (name) => ipcRenderer.invoke(IPC.colabStopForward, name),
   colabRunPluginNode: (seriesId, episodeId, nodeId, canvasId) => ipcRenderer.invoke(IPC.colabRunPluginNode, seriesId, episodeId, nodeId, canvasId),
@@ -104,6 +110,7 @@ const api: VideoflowApi = {
   importBatchOutputs: (seriesId, batchId, outputDir) => ipcRenderer.invoke(IPC.ordersImportBatch, seriesId, batchId, outputDir),
   getUsageSummary: (seriesId) => ipcRenderer.invoke(IPC.ordersUsageSummary, seriesId),
   // media
+  windowRecording: (action) => ipcRenderer.invoke(IPC.windowRecording, action),
   getFfmpegStatus: () => ipcRenderer.invoke(IPC.mediaFfmpegStatus),
   setFfmpegPaths: (opts) => ipcRenderer.invoke(IPC.mediaSetFfmpegPaths, opts),
   downloadManagedFfmpeg: () => ipcRenderer.invoke(IPC.mediaDownloadFfmpeg),
