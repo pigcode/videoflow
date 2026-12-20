@@ -551,7 +551,9 @@ describe('Wave 2A IPC/preload/provider/runtime wiring', () => {
     let currentPool: ColabSessionPool = pool;
 
     const { registerIpcHandlers } = await import('../src/main/ipc');
+    const takeWebLaunch = vi.fn(() => false).mockReturnValueOnce(true);
     registerIpcHandlers({
+      takeWebLaunch,
       db,
       secrets,
       store,
@@ -579,6 +581,9 @@ describe('Wave 2A IPC/preload/provider/runtime wiring', () => {
         currentPool = next;
       },
     });
+
+    expect(await invoke(IPC.webA100Launch)).toBe(true);
+    expect(await invoke(IPC.webA100Launch)).toBe(false);
 
     // Every non-push IPC channel has a registered handler
     const pushChannels = new Set<string>([

@@ -117,6 +117,11 @@ function createMainWindow(isDark: boolean): BrowserWindow {
 
 async function bootstrap(): Promise<void> {
   let launchA100 = process.argv.includes('--web-a100');
+  const takeWebLaunch = () => {
+    const requested = launchA100;
+    launchA100 = false;
+    return requested;
+  };
   if (!app.requestSingleInstanceLock({ launchA100 })) {
     app.exit(0);
     return;
@@ -292,12 +297,8 @@ async function bootstrap(): Promise<void> {
         director,
         mcpServer: localMcp,
         agentClient: worker,
-        takeWebLaunch: () => {
-      const requested = launchA100;
-      launchA100 = false;
-      return requested;
-    },
-    subtitleRenderer: subRenderer,
+        takeWebLaunch,
+        subtitleRenderer: subRenderer,
         resourcesDir,
         managedFfmpegDir,
         getFfmpegStatus,
@@ -331,6 +332,7 @@ async function bootstrap(): Promise<void> {
   const resolveIsDark = () => nativeTheme.shouldUseDarkColors;
 
   reviewService = registerIpcHandlers({
+    takeWebLaunch,
     reviewWorkerPath: join(MAIN_DIR, 'continuity-worker.js'),
     db: localDb,
     secrets,

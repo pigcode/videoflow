@@ -135,7 +135,7 @@ const resolveInteractionSchema = z.object({
 });
 
 export interface IpcDeps {
-  takeWebLaunch?: () => boolean;
+  takeWebLaunch: () => boolean;
   db: VideoFlowDb;
   secrets: SecretStore;
   store: StudioStore;
@@ -815,7 +815,7 @@ export function registerIpcHandlers(deps: IpcDeps) {
     }
   };
   ipcMain.handle(IPC.colabAttachWeb, (_e, name: string) => attachWeb(name));
-  ipcMain.handle(IPC.webA100Launch, () => deps.takeWebLaunch?.() ?? false);
+  ipcMain.handle(IPC.webA100Launch, () => deps.takeWebLaunch());
   let pendingA100: AbortController | null = null;
   ipcMain.handle(IPC.webA100, async (event, action: unknown, name?: string) => {
     if (action === 'cancel') { pendingA100?.abort(); return null; }
