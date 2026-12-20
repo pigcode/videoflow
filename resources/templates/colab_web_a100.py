@@ -226,11 +226,13 @@ def prepare():
             raise RuntimeError("ComfyUI 版本校验失败，未修改已存在的目录。")
         env = root / ".venv"
         python = str(env / "bin/python")
-        if not (env / "bin/python").is_file():
-            subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(env)], check=True)
-        if not (env / ".vf-ready").exists():
-            subprocess.run([python, "-m", "pip", "install", "--quiet", "--no-cache-dir", "-r",
-                            str(root / "requirements.txt")], check=True)
+        if not (env / ".vf-ready").exists() or not pathlib.Path(python).is_file():
+            # Colab's system Python may ship without ensurepip. Ask the host's
+            # pip to install into the venv while retaining its CUDA-enabled torch.
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", str(env)], check=True)
+            cmd = [sys.executable, "-m", "pip", "--python", python, "install", "--quiet",
+                   "--no-cache-dir", "-r", str(root / "requirements.txt")]
+            subprocess.run(cmd, check=True)
             subprocess.run([python, "-c", "import torch; assert torch.cuda.is_available()"], check=True)
             (env / ".vf-ready").touch()
     report("3/4 核对 H3 及 ControlNet，首次下载约 57.7 GB")
