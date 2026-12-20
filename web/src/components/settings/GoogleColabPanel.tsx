@@ -218,7 +218,11 @@ export function GoogleColabPanel({ onConnected }: GoogleColabPanelProps) {
 
           {/* CLI & SSH diagnostics */}
           <div className="otv-form-row" style={{ gap: 'var(--od-space-8)', flexWrap: 'wrap', alignItems: 'center' }}>
-            {detection?.installed ? (
+            {!detection && loading ? (
+              <span className="otv-badge" data-testid="google-colab-cli-status">
+                {copy.cliChecking}
+              </span>
+            ) : detection?.installed ? (
               <span className="otv-badge otv-badge-success" data-testid="google-colab-cli-status">
                 <RiCheckLine size={11} aria-hidden="true" />
                 <span>{detection.version ? `${copy.cliReady} · ${detection.version}` : copy.cliReady}</span>

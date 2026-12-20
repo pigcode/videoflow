@@ -7,6 +7,7 @@ export interface GoogleColabCopy {
   collapseLabel: string;
   description: string;
   cliReady: string;
+  cliChecking: string;
   cliMissing: string;
   sshMissing: string;
   installLabel: string;
@@ -46,6 +47,7 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     description:
       '通过本机 google-colab-cli 与 SSH 端口转发接入 Colab GPU（或安全挂载网页已分配运行时），并自动绑定为本地 MiniMax H3 推理端点。',
     cliReady: 'CLI 已就绪',
+    cliChecking: '正在检测 google-colab-cli...',
     cliMissing: '未检测到 google-colab-cli',
     sshMissing: '未检测到系统 ssh',
     installLabel: '安装命令：',
@@ -83,6 +85,7 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     description:
       'Attach Colab GPUs via google-colab-cli and loopback SSH port forwarding (or safely mount browser-allocated runtimes), then auto-bind them as the local MiniMax H3 endpoint.',
     cliReady: 'CLI Ready',
+    cliChecking: 'Checking google-colab-cli...',
     cliMissing: 'google-colab-cli not found',
     sshMissing: 'ssh binary not found',
     installLabel: 'Install:',
@@ -120,6 +123,7 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     description:
       'google-colab-cli と SSH ポート転送で Colab GPU（またはブラウザで割り当て済みのランタイム）を接続し、ローカル MiniMax H3 エンドポイントに自動バインドします。',
     cliReady: 'CLI 準備完了',
+    cliChecking: 'google-colab-cli を確認中...',
     cliMissing: 'google-colab-cli が見つかりません',
     sshMissing: 'ssh が見つかりません',
     installLabel: 'インストール:',
@@ -157,6 +161,7 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     description:
       'google-colab-cli 및 SSH 포트 포워딩으로 Colab GPU(또는 브라우저에서 할당한 런타임)에 연결하고 로컬 MiniMax H3 엔드포인트에 자동 바인딩합니다.',
     cliReady: 'CLI 준비됨',
+    cliChecking: 'google-colab-cli 확인 중...',
     cliMissing: 'google-colab-cli 없음',
     sshMissing: 'ssh 없음',
     installLabel: '설치:',

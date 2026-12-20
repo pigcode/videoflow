@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentApproval, AgentMessagePhase } from '../../shared/agent-types.ts';
@@ -300,6 +300,49 @@ export async function harvestLocalAgentImage(params: {
     .trim()
     .replace(/^["'`‘]|["'`’]$/g, '');
   if (!reported) {
+    if (threadId && THREAD_ID_RE.test(threadId)) {
+      for (const root of allowedSessionRoots(agentId, home)) {
+        const rootReal = await realpath(root).catch(() => {
+          // fail-open: Session root directory does not exist yet on this host.
+          return null;
+        });
+        if (!rootReal) continue;
+        const sessionDir = path.join(root, threadId);
+        const sessionStat = await lstat(sessionDir).catch(() => {
+          // fail-open: Session directory was not created under this root.
+          return null;
+        });
+        if (!sessionStat) continue;
+        if (sessionStat.isSymbolicLink() || !sessionStat.isDirectory()) {
+          throw new Error('Agent session image directory is invalid or a symlink.');
+        }
+        const sessionReal = await realpath(sessionDir);
+        if (path.dirname(sessionReal) !== rootReal) {
+          throw new Error('Agent session image directory escaped its expected root.');
+        }
+        const entries = await readdir(sessionDir).catch(() => {
+          // fail-open: Session directory became unreadable; fall back to missing-output error below.
+          return [];
+        });
+        const candidates: Array<{ name: string; mtimeMs: number }> = [];
+        for (const name of entries) {
+          if (name.startsWith('.') || !/\.(?:png|jpe?g|webp)$/i.test(name)) continue;
+          const entryStat = await lstat(path.join(sessionDir, name)).catch(() => {
+            // fail-open: Entry disappeared between readdir and lstat.
+            return null;
+          });
+          if (!entryStat || entryStat.isSymbolicLink() || !entryStat.isFile() || entryStat.mtimeMs < startedAt - 2000) {
+            continue;
+          }
+          candidates.push({ name, mtimeMs: entryStat.mtimeMs });
+        }
+        candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        const best = candidates[0];
+        if (best) {
+          return readVerifiedImage(path.join(sessionDir, best.name), sessionDir, startedAt, inputDigests);
+        }
+      }
+    }
     throw new Error(`Local Coding Agent "${agentId}" did not return an image output.`);
   }
   if (!threadId || !THREAD_ID_RE.test(threadId)) {
@@ -436,6 +479,7 @@ export async function generateLocalAgentImage(req: LocalAgentImageRequest): Prom
         cwd: sandboxDir,
         prompt,
         instructions,
+        reasoning: 'low',
         mode: 'auto',
         permissionMode: 'on-request',
         ...(stagedPaths.length > 0 ? { localImagePaths: stagedPaths } : {}),
@@ -450,6 +494,7 @@ export async function generateLocalAgentImage(req: LocalAgentImageRequest): Prom
           cwd: sandboxDir,
           prompt,
           instructions,
+          reasoning: 'low',
           mode: 'auto',
           permissionMode: 'on-request',
           mcpServers: [],

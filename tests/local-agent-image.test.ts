@@ -269,6 +269,23 @@ describe('Local Coding Agent image generation (local-agent-image)', () => {
     });
     assert.deepEqual(codexRes.buffer, PNG_B);
 
+    // Codex session-directory fallback scan when assistant prose omits OTV_IMAGE=
+    const codexFallbackSession = path.join(fakeHome, '.codex', 'generated_images', 'thread-fallback-01');
+    await mkdir(codexFallbackSession, { recursive: true });
+    const execUuidImg = path.join(codexFallbackSession, 'exec-00000000-0000-4000-8000-000000000001.png');
+    await writeFile(execUuidImg, PNG_B);
+    const fallbackRes = await harvestLocalAgentImage({
+      sandboxDir: sandbox,
+      reply: 'I generated the requested image and displayed it above.',
+      threadId: 'thread-fallback-01',
+      agentId: 'codex',
+      startedAt,
+      inputDigests: new Set(),
+      homeDir: fakeHome,
+    });
+    assert.equal(fallbackRes.mimeType, 'image/png');
+    assert.deepEqual(fallbackRes.buffer, PNG_B);
+
     // Reject cross-session receipt
     const otherSession = path.join(fakeHome, '.codex', 'generated_images', 'other-999999');
     await mkdir(otherSession, { recursive: true });
