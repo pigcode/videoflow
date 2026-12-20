@@ -35,6 +35,7 @@ async function startMockComfy(opts?: {
   unavailablePolls?: number;
   failMode?: boolean;
   emptyHistory?: boolean;
+  missingHistoryReads?: number;
 }): Promise<{ url: string; promptCount: () => number; uploadCount: () => number }> {
   let historyCalls = 0;
   let promptCalls = 0;
@@ -82,7 +83,7 @@ async function startMockComfy(opts?: {
         return;
       }
       const pid = decodeURIComponent(reqUrl.pathname.slice('/history/'.length));
-      if (opts?.emptyHistory) {
+      if (opts?.emptyHistory || historyCalls <= (opts?.missingHistoryReads ?? 0)) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({}));
         return;
@@ -411,8 +412,13 @@ describe('Orders, preflight, compute-saving & Colab batch', () => {
     await settledConfirmed;
   });
 
-  it('marks order ExpiredRuntime when /history and /queue are both empty', async () => {
-    const comfy = await startMockComfy({ emptyHistory: true });
+  it.each([
+    { name:'history publication gap', missingHistoryReads: 1, expected: 'Saved' },
+    { name:'delayed completion', missingHistoryReads: 2, expected: 'Saved' },
+    { name:'recover late history by task ID', missingHistoryReads: 3, expected: 'ExpiredRuntime' },
+    { name:'empty history and queue', missingHistoryReads: Infinity, expected: 'ExpiredRuntime' },
+  ])('ComfyUI reconciliation · $name', async ({missingHistoryReads,expected}) => {
+    const comfy = await startMockComfy({missingHistoryReads});
     const { db, store, orders } = makeEnv();
     db.upsertProvider({
       providerId: 'comfy-exp',
@@ -443,17 +449,25 @@ describe('Orders, preflight, compute-saving & Colab batch', () => {
     const added = await store.mutateCanvas(s.series.id, episode.id, canvas.revision, [
       { type: 'addNode', node: { kind: 'Video', title: '镜 1', prompt: '过期测试' } },
     ]);
-    const expiredPromise = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('order did not reach ExpiredRuntime')), 5_000);
+    const finished = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('order did not settle')), 5_000);
       orders.on('order', (o) => {
-        if (o.status === 'ExpiredRuntime') {
+        if (['Saved', 'Failed', 'ExpiredRuntime', 'TimeoutUnknown'].includes(o.status)) {
           clearTimeout(timer);
-          resolve();
+          resolve(o.status);
         }
       });
     });
-    await orders.runWorkflow(s.series.id, episode.id, { nodeIds: [added.canvas.nodes[0].id] });
-    await expiredPromise;
+    const run = await orders.runWorkflow(s.series.id, episode.id, { nodeIds: [added.canvas.nodes[0].id] });
+    expect(await finished).toBe(expected);
+    if (missingHistoryReads === 3) {
+      const id = run.orderIds[0];
+      const pid = db.getOrder(id)?.remoteTaskId;
+      expect(orders.resumePollingOrder(id)?.status).toBe('Polling');
+      await waitUntil(() => db.getOrder(id)?.status === 'Saved');
+      expect(db.getOrder(id)?.remoteTaskId).toBe(pid);
+    }
+    expect(comfy.promptCount()).toBe(1);
   });
 
   it('pauses provider queue after 2 consecutive failures (fail-fast)', async () => {

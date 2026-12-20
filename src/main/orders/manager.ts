@@ -1233,6 +1233,7 @@ export class OrderManager extends EventEmitter {
     if (updated) this.emitOrder(updated);
 
     let readFailures = 0;
+    let missingReads = 0;
     const tick = async (): Promise<void> => {
       this.activePollers.delete(orderId);
       if (this.stopped) {
@@ -1289,7 +1290,10 @@ export class OrderManager extends EventEmitter {
           provider.kind === 'comfyui' &&
           (pollRes.category === 'network' ||
             (pollRes.category === 'tunnel_http' && /HTTP (?:408|429|5\d\d)\b/.test(pollRes.error)));
-        if (pollRes.status === 'pending' || (transientRead && readFailures < 2)) {
+        // A job can leave /queue just after an empty /history read. Never infer a
+        // runtime restart from one pair of non-atomic snapshots or re-post a prompt.
+        missingReads = provider.kind === 'comfyui' && pollRes.status === 'not_found' ? missingReads + 1 : 0;
+        if ((missingReads > 0 && missingReads < 3) || pollRes.status === 'pending' || (transientRead && readFailures < 2)) {
           readFailures = transientRead ? readFailures + 1 : 0;
           const t = setTimeout(() => void tick(), intervalMs * 2 ** readFailures);
           this.activePollers.set(orderId, t);
@@ -1300,7 +1304,7 @@ export class OrderManager extends EventEmitter {
           if (endpoint) this.db.clearEndpointUploads(order.providerId, endpoint.baseUrl);
           this.failOrder(
             order,
-            '远端已无此任务，运行时可能已重启。请核实后再提交',
+            '远端连续未查到这个任务。请先续查原任务，再决定是否重新生成。',
             'dependency',
             'ExpiredRuntime',
           );
@@ -1493,13 +1497,23 @@ export class OrderManager extends EventEmitter {
     if (this.stopped || this.orderSlots.has(orderId) || !order || !order.remoteTaskId) {
       return order;
     }
-    if (!['TimeoutUnknown', 'Submitted', 'Polling'].includes(order.status)) {
+    if (order.status === 'ExpiredRuntime') {
+      // Retrieving an older result must not replace a newer cut on the same node.
+      const [latest] = this.db.listOrders({
+        seriesId: order.seriesId, episodeId: order.episodeId, canvasId: orderCanvasId(order),
+        nodeId: order.nodeId, limit: 1,
+      });
+      if (latest?.orderId !== orderId) throw Error('本镜已有更新的任务，不能用旧任务覆盖');
+    }
+    if (!['TimeoutUnknown', 'ExpiredRuntime', 'Submitted', 'Polling'].includes(order.status)) {
       return order;
     }
     const provider = this.db.getProvider(order.providerId);
     const ep = provider?.config.endpoints?.find((e) => e.id === order.endpointId);
     const blocked = (message: string) => {
-      const updated = this.db.updateOrder(orderId, { status: 'TimeoutUnknown', errorMessage: message });
+      const updated = this.db.updateOrder(orderId, {
+        status: order.status === 'ExpiredRuntime' ? 'ExpiredRuntime' : 'TimeoutUnknown', errorMessage: message,
+      });
       if (updated) this.emitOrder(updated);
       return updated;
     };

@@ -205,9 +205,10 @@ export function QueuePopover({
                         <span>{stoppingOrderId === o.orderId ? '停止中…' : '早停'}</span>
                       </button>
                     )}
-                    {o.status === 'TimeoutUnknown' && o.remoteTaskId && (
+                    {(o.status === 'TimeoutUnknown' || o.status === 'ExpiredRuntime') && o.remoteTaskId && (
                       <button
                         type="button"
+                        title="仅查询已提交的任务，不重新生成"
                         onClick={() => void window.videoflow.retryPollOrder(o.orderId).then(onRefreshOrders).catch(reportError)}
                         className="vf-btn-ghost px-1.5 py-0.5 text-[10px]"
                       >
