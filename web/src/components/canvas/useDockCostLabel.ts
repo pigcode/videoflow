@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { buildMediaEstimateRequest, isVideoConditionedEstimate } from '@shared/media-estimate';
 import { computeEstimatedCostUsd, isLiteModelId, quoteModelGenerationCostUsd } from '@shared/model-presets';
-import { isLocalCodingAgentModel } from '@shared/local-agent-models';
+import { isAnyLocalCodingAgentModel } from '@shared/local-agent-models';
 import type { CanvasDocument, CanvasNode, ModelDescriptor } from '@shared/types';
 import { tvMembership } from '@/i18n/tvMembership';
 import { apiFetch } from '@/api/transport';
@@ -103,7 +103,7 @@ export function useDockCostLabel({
   const online = useMediaEstimate(node, media && cloud && !blocked && catalogReady && !lite ? model : undefined, canvas);
   const text = tvMembership[useAppStore(s => s.locale)];
   if (blocked || node.type === 'editor') return '';
-  if (isLocalCodingAgentModel(modelId, model?.providerId)) return '';
+  if (isAnyLocalCodingAgentModel(modelId, model?.providerId)) return '';
   const audio = node.type === 'audio';
   if (audio && (!promptLength || !model || !canQuoteAudioModel(node.data, model, models))) return '';
   if (media && !atlasHasApiKey && (!model || model.providerKind === 'atlascloud')) return '';

@@ -95,7 +95,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
         disabled={!available}
         data-available={available ? 'true' : 'false'}
         data-model-group={m.providerKind === 'local-agent' ? 'local-agent' : 'cloud'}
-        data-testid={m.providerKind === 'local-agent' ? `dock-local-agent-${m.id.replace(/^local-agent\//, '')}` : undefined}
+        data-testid={m.providerKind === 'local-agent' ? `dock-local-agent-${m.id.replace(/^local-agent(?:-image)?\//, '')}` : undefined}
         title={!available ? m.disabledReason || (isZh ? '当前不可用' : 'Unavailable') : undefined}
         className={cn(
           'otv-mention-item otv-model-row',
@@ -238,7 +238,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
     );
   };
 
-  const showLocalAgentGroup = modelTab === 'text' && localAgentModels.length > 0;
+  const showLocalAgentGroup = (modelTab === 'text' || modelTab === 'image') && localAgentModels.length > 0;
   const showModeCompatibilityGroups =
     modelTab === 'video' && Boolean(activeModeLabel) && incompatibleModels.length > 0;
   const hasAnyModels =

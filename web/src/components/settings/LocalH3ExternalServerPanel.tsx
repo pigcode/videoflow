@@ -5,6 +5,7 @@ import RiPlugLine from 'open-design-ui/icons/plug-line';
 import RiServerLine from 'open-design-ui/icons/server-line';
 import { Button } from 'open-design-ui/button';
 import type { LocalH3ExternalServerCopy } from '../../i18n/local-h3';
+import { GoogleColabPanel } from './GoogleColabPanel';
 
 export type ExternalHttpEngine = 'tela' | 'sglang' | 'comfyui';
 
@@ -13,6 +14,7 @@ interface LocalH3ExternalServerPanelProps {
   initialUrl?: string;
   connecting: boolean;
   onConnect: (input: { baseUrl: string; engine: ExternalHttpEngine; apiKey?: string }) => Promise<boolean>;
+  onColabConnected?: () => Promise<void>;
 }
 
 const PRESETS: Array<{
@@ -30,6 +32,7 @@ export function LocalH3ExternalServerPanel({
   initialUrl,
   connecting,
   onConnect,
+  onColabConnected,
 }: LocalH3ExternalServerPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [url, setUrl] = useState(initialUrl || 'http://127.0.0.1:8765');
@@ -55,6 +58,7 @@ export function LocalH3ExternalServerPanel({
   };
 
   return (
+    <>
     <div className="otv-h3-reqs" data-testid="local-h3-external-server">
       <div className="otv-h3-reqs-header">
         <span className="otv-h3-reqs-title">
@@ -155,5 +159,7 @@ export function LocalH3ExternalServerPanel({
         </div>
       )}
     </div>
+    {onColabConnected && <GoogleColabPanel onConnected={onColabConnected} />}
+    </>
   );
 }

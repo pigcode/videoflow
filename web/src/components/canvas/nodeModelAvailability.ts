@@ -19,11 +19,8 @@ import {
   pickPreferredOpenDesignModel,
   reconcileNodeParamsForModel,
 } from '../../../../shared/model-capabilities.ts';
-import {
-  isLocalCodingAgentIdSupportedForNodeText,
-  isLocalCodingAgentModel,
-  parseLocalCodingAgentId,
-} from '../../../../shared/local-agent-models.ts';
+import { isAnyLocalCodingAgentModel } from '../../../../shared/local-agent-models.ts';
+import { evaluateLocalAgentNodeAvailability } from './localAgentAvailability.ts';
 import { findCuratedModel, resolveModelAlias } from '../../../../shared/model-presets.ts';
 import {
   connectedImageAssets,
@@ -167,7 +164,7 @@ function providerSatisfiesNodeWithoutAccount(
 ): boolean {
   if (!modelId) return false;
   if (isLocalVideoModelId(modelId)) return true;
-  if (isLocalCodingAgentModel(modelId, node.data.providerId)) return true;
+  if (isAnyLocalCodingAgentModel(modelId, node.data.providerId)) return true;
   if (
     (node.type === 'text' || node.type === 'script' || node.type === 'director') &&
     !modelId.startsWith('opendesign:') &&
@@ -323,7 +320,7 @@ function resolveExplicitByokTarget(params: {
     return undefined;
   }
   if (effectiveModel && isLocalVideoModelId(effectiveModel)) return undefined;
-  if (isLocalCodingAgentModel(effectiveModel, rawProviderId)) return undefined;
+  if (isAnyLocalCodingAgentModel(effectiveModel, rawProviderId)) return undefined;
   if (rawProviderId === 'opendesign-account') return undefined;
 
   if (/^fal:/i.test(effectiveModel)) {
@@ -498,7 +495,7 @@ export function resolveMappedOpenDesignModel(params: {
   if (currentModel?.providerKind === 'openai-compatible') return undefined;
   if (
     isLocalVideoModelId(modelId) ||
-    isLocalCodingAgentModel(modelId, node.data.providerId) ||
+    isAnyLocalCodingAgentModel(modelId, node.data.providerId) ||
     /^(?:fal:|wavespeed:)/i.test(modelId) ||
     (node.data.providerId && !['atlascloud', 'opendesign-account'].includes(node.data.providerId)) ||
     (node.data.providerId === 'atlascloud' &&
@@ -639,38 +636,8 @@ export function evaluateNodeModelAvailability(
     return undefined;
   };
 
-  const localAgentId = parseLocalCodingAgentId(modelId, node.data.providerId);
-  if (localAgentId) {
-    const matchedAgent = localAgents?.find(
-      (a) => a.id.toLowerCase() === localAgentId.toLowerCase(),
-    );
-    if (!isLocalCodingAgentIdSupportedForNodeText(localAgentId, matchedAgent)) {
-      return {
-        ready: false,
-        catalogState: 'ready',
-        kind: 'model_disabled',
-        suggestedModel: pickSuggestedModel({ includeByokFallback: true }),
-        reason: isZh
-          ? `本地 Coding Agent「${matchedAgent?.label ?? localAgentId}」暂不支持节点只读文本运行，请切换为 Codex / Claude Code / Antigravity 等受支持的本地 Agent 或其他模型。`
-          : `Local Coding Agent "${matchedAgent?.label ?? localAgentId}" does not support read-only node text execution. Switch to a supported local agent (such as Codex, Claude Code, or Antigravity) or another model.`,
-      };
-    }
-    if (!localAgents || localAgents.length === 0) {
-      return { ready: true, catalogState };
-    }
-    if (matchedAgent?.installed) {
-      return { ready: true, catalogState: 'ready' };
-    }
-    return {
-      ready: false,
-      catalogState: 'ready',
-      kind: 'model_disabled',
-      suggestedModel: pickSuggestedModel({ includeByokFallback: true }),
-      reason: isZh
-        ? `本地 Coding Agent「${matchedAgent?.label ?? localAgentId}」未安装或暂不可用，请在设置中检查本地 Agent 或切换为其他可用模型。`
-        : `Local Coding Agent "${matchedAgent?.label ?? localAgentId}" is not installed or unavailable. Check Local Agents in Settings or switch to another model.`,
-    };
-  }
+  const localAgentCheck = evaluateLocalAgentNodeAvailability({ nodeModality, modelId, providerId: node.data.providerId, localAgents, catalogState, isZh, pickSuggestedModel: () => pickSuggestedModel({ includeByokFallback: true }) });
+  if (localAgentCheck) return localAgentCheck;
 
   // 1. Confirmed workspace/account modality or specialized-mode gap (HTTP 200 catalog only).
   const acctModality = accountModality(node.type, node.data);

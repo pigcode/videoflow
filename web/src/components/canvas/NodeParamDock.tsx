@@ -115,7 +115,7 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { buildLocalCodingAgentModels } from '@shared/local-agent-models';
+import { buildLocalCodingAgentModelsForModality } from '@shared/local-agent-models';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -873,14 +873,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const localAgents = useAppStore((s) => s.localAgents);
   const allLocalAgents = useAppStore((s) => s.allLocalAgents);
   const discoveredLocalAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
-  const localAgentTextModels = useMemo(
-    () => buildLocalCodingAgentModels(discoveredLocalAgents),
-    [discoveredLocalAgents],
-  );
-  const allLocalAgentTextModels = useMemo(
-    () => buildLocalCodingAgentModels(discoveredLocalAgents, { includeUnavailable: true }),
-    [discoveredLocalAgents],
-  );
+  const localAgentTextModels = useMemo(() => buildLocalCodingAgentModelsForModality('text', discoveredLocalAgents), [discoveredLocalAgents]);
+  const allLocalAgentTextModels = useMemo(() => buildLocalCodingAgentModelsForModality('text', discoveredLocalAgents, { includeUnavailable: true }), [discoveredLocalAgents]);
+  const localAgentImageModels = useMemo(() => buildLocalCodingAgentModelsForModality('image', discoveredLocalAgents), [discoveredLocalAgents]);
+  const allLocalAgentImageModels = useMemo(() => buildLocalCodingAgentModelsForModality('image', discoveredLocalAgents, { includeUnavailable: true }), [discoveredLocalAgents]);
   const plan = useAppStore(planLabel);
   const pricing = useAppStore(showPricing);
   const canLogin = useAppStore(s => s.canLogin);
@@ -1074,16 +1070,11 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     if (nodeModality === 'audio') {
       return selectAudioNodeModel({ models, providers, accountStatus }, modelId, node.data.providerId);
     }
-    if (nodeModality === 'text') {
-      const localMatch = allLocalAgentTextModels.find(
-        (m) =>
-          (!node.data.providerId || m.providerId === node.data.providerId) &&
-          m.id === modelId,
-      );
-      if (localMatch) return localMatch;
-    }
+    const localPool = nodeModality === 'text' ? allLocalAgentTextModels : nodeModality === 'image' ? allLocalAgentImageModels : [];
+    const localMatch = localPool.find((m) => (!node.data.providerId || m.providerId === node.data.providerId) && m.id === modelId);
+    if (localMatch) return localMatch;
     return findDockSelection(models, nodeModality, modelId, node.data.providerId);
-  }, [models, allLocalAgentTextModels, modelId, nodeModality, node.data.providerId, providers, accountStatus]);
+  }, [models, allLocalAgentTextModels, allLocalAgentImageModels, modelId, nodeModality, node.data.providerId, providers, accountStatus]);
   const atlasHasApiKey = useMemo(
     () => providers.some((p) => p.kind === 'atlascloud' && p.enabled && p.hasApiKey),
     [providers],
@@ -1224,16 +1215,11 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const shortModelLabel = dockModelLabel(currentModel, modelId, translations.localMediaLabel, formatShortModelName) || (isZh ? '选择模型' : 'Model');
 
   const filteredLocalAgentModels = useMemo(() => {
-    if (modelTab !== 'text') return [];
+    const pool = modelTab === 'text' ? localAgentTextModels : modelTab === 'image' ? localAgentImageModels : [];
+    if (!pool.length) return [];
     const q = modelSearch.trim().toLowerCase();
-    if (!q) return localAgentTextModels;
-    return localAgentTextModels.filter(
-      (m) =>
-        m.displayName.toLowerCase().includes(q) ||
-        m.id.toLowerCase().includes(q) ||
-        (m.description ?? '').toLowerCase().includes(q),
-    );
-  }, [localAgentTextModels, modelTab, modelSearch]);
+    return q ? pool.filter((m) => m.displayName.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || (m.description ?? '').toLowerCase().includes(q)) : pool;
+  }, [localAgentTextModels, localAgentImageModels, modelTab, modelSearch]);
 
   const videoMediaInputs = useMemo(
     () => (node.type === 'video' ? countNodeMediaInputs(canvas, node) : { imageCount: 0, videoCount: 0, audioCount: 0 }),

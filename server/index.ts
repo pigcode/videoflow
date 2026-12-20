@@ -144,9 +144,9 @@ import { ProjectSchemaError } from './projects/schema.ts';
 import { injectPrismBootstrapIntoHtml, type PrismTemplateCatalog, type PrismTemplateCatalogOptions } from './projects/prism-templates.ts';
 import { TemplateStore } from './projects/templates.ts';
 import { ProjectWatcher } from './projects/watcher.ts';
-import { cancelLocalH3, getLocalH3LaunchStatus, setLocalH3InstallPolicy, startLocalH3, stopLocalH3 } from './providers/h3-install.ts';
-import { connectLocalH3Provider, type ConnectLocalH3Input } from './providers/h3-connect.ts';
-import { runLocalH3Doctor } from './providers/local-video.ts';
+import { cancelLocalH3, setLocalH3InstallPolicy } from './providers/h3-install.ts';
+import { ColabCliRunner } from './colab/colab-runner.ts';
+import { registerLocalComputeRoutes } from './colab/routes.ts';
 import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
@@ -345,6 +345,7 @@ export async function createServer(
   let initialPolicy: Promise<void> | undefined;
   const autoDetect = () => !initialPolicy && config().killSwitches?.localAgentsAutoDetect !== false;
   const h3Enabled = () => !initialPolicy && config().killSwitches?.localH3Install !== false;
+  const colabRunner = new ColabCliRunner();
   if (runtime) setLocalH3InstallPolicy(providers, h3Enabled);
   const unavailable = (c: Context) => c.json({ error: 'Temporarily disabled' }, 503, { 'Cache-Control': 'no-store' });
 
@@ -2658,41 +2659,7 @@ export async function createServer(
     });
   });
 
-  // ==================== LOCAL MINIMAX H3 ====================
-
-  api.get('/local-h3/status', async (c) => {
-    const refresh = c.req.query('refresh') === 'true';
-    const report = await runLocalH3Doctor(REPO_ROOT, { refresh });
-    return c.json(report);
-  });
-
-  api.post('/local-h3/connect', async (c) => {
-    await initialPolicy;
-    if (!h3Enabled()) return unavailable(c);
-    const body = (await c.req.json().catch(() => ({}))) as ConnectLocalH3Input;
-    const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled);
-    if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
-    return c.json({ provider: outcome.provider, report: outcome.report });
-  });
-
-  api.post('/local-h3/start', async (c) => {
-    await initialPolicy;
-    if (!h3Enabled()) return unavailable(c);
-    try {
-      const raw = await c.req.text();
-      return c.json(startLocalH3(providers, raw.trim() ? JSON.parse(raw) : {}));
-    } catch {
-      return c.json({ error: 'Cannot start H3 setup. Check installation options and directory access.' }, 400);
-    }
-  });
-
-  api.post('/local-h3/stop', async c => c.json({ stopped: await stopLocalH3(providers) }));
-  api.post('/local-h3/cancel', (c) => c.json({ cancelled: cancelLocalH3(providers) }));
-
-  api.get('/local-h3/logs', async (c) => {
-    const status = getLocalH3LaunchStatus(providers);
-    return c.json(status);
-  });
+  registerLocalComputeRoutes({ api, runner: colabRunner, providers, repoRoot: REPO_ROOT, initialPolicy, h3Enabled, unavailable });
 
   // ==================== USER SETTINGS & DIAGNOSTICS ====================
 
@@ -3814,7 +3781,7 @@ export async function createServer(
     cancelLocalH3(providers);
     const clearState = shouldWriteRuntimeState && clearRuntimeStateIfOwned(process.pid, runtimeStatePath).catch(() => undefined);
     const results = await Promise.allSettled([closeWatcher, clearState, cancelPendingLogin(), runtime?.close(), stopLocalModelProcesses(),
-      children.close(), remake.close(), jobs.close(stopped), agentRuntime.close(), waitForStartupMcpReady(startupMcpReady)]);
+      colabRunner.disposeAll(), children.close(), remake.close(), jobs.close(stopped), agentRuntime.close(), waitForStartupMcpReady(startupMcpReady)]);
     await providers.drainWrites();
     await tracker.shutdown(Math.max(1, Math.ceil(deadline - performance.now())));
     for (const result of results) if (result.status === 'rejected') throw result.reason;

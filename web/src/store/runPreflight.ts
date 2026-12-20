@@ -1,7 +1,7 @@
 import type { StoreApi } from 'zustand';
 import type { RunConfirmation } from '@shared/run-review';
 import type { CanvasDocument, CanvasNode } from '@shared/types';
-import { isLocalCodingAgentModel } from '@shared/local-agent-models';
+import { isAnyLocalCodingAgentModel } from '@shared/local-agent-models';
 import {
   confirmVideoSettings,
   evaluateCanvasNodeAvailability,
@@ -34,7 +34,7 @@ export async function evaluateNodesForRun(
   if (
     initial.allLocalAgents.length === 0 &&
     initial.localAgents.length === 0 &&
-    nodes.some((n) => isLocalCodingAgentModel(n.data.model, n.data.providerId))
+    nodes.some((n) => isAnyLocalCodingAgentModel(n.data.model, n.data.providerId))
   ) {
     await initial.refreshAgents().catch(() => {});
   }

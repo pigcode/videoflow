@@ -107,32 +107,14 @@ import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
-import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+import { buildLocalCodingAgentImageModelId, isLocalCodingAgentImageModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId, parseLocalCodingAgentImageId } from '../../shared/local-agent-models.ts';
+import { tryDispatchLocalAgentImage } from './local-agent-image.ts';
 import { checkProviderSupport, localFallback } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
-import {
-  DEFAULT_LOCAL_H3_URL,
-  detectLocalVideoEngine,
-  generateLocalImage, generateLocalVideo,
-  listLocalVideoModels,
-  testLocalVideoConnection,
-} from './local-video.ts';
-import {
-  clearOpenDesignCaches, withWorkflowAccount, hasWorkflowAccount,
-  generateOpenDesignAudio, generateOpenDesignImage, generateOpenDesignText, generateOpenDesignVideo,
-  validateOpenDesignSpeechVoice, recoverOpenDesignVideo,
-  type BeforeVideoDispatch, type VideoQueueStateEvent, type VideoReceipt,
-  getAccountBalanceUsd as getOpenDesignAccountBalanceUsd,
-  getAccountStatus as getOpenDesignAccountStatus,
-  getAgentLinkProfile as getOpenDesignAgentLinkProfile,
-  getAgentSessionIdentity, getOpenDesignCacheEpoch, localCanvasDraftScope,
-  listOpenDesignModelsWithWarnings, listOpenDesignTextModels,
-  logoutOpenDesign, endpointMismatchAccountStatus,
-  startLogin as startOpenDesignLogin,
-  type GetAccountStatusOptions, type StartLoginOptions,
-} from './opendesign.ts';
+import { DEFAULT_LOCAL_H3_URL, detectLocalVideoEngine, generateLocalImage, generateLocalVideo, listLocalVideoModels, testLocalVideoConnection } from './local-video.ts';
+import { clearOpenDesignCaches, withWorkflowAccount, hasWorkflowAccount, generateOpenDesignAudio, generateOpenDesignImage, generateOpenDesignText, generateOpenDesignVideo, validateOpenDesignSpeechVoice, recoverOpenDesignVideo, type BeforeVideoDispatch, type VideoQueueStateEvent, type VideoReceipt, getAccountBalanceUsd as getOpenDesignAccountBalanceUsd, getAccountStatus as getOpenDesignAccountStatus, getAgentLinkProfile as getOpenDesignAgentLinkProfile, getAgentSessionIdentity, getOpenDesignCacheEpoch, localCanvasDraftScope, listOpenDesignModelsWithWarnings, listOpenDesignTextModels, logoutOpenDesign, endpointMismatchAccountStatus, startLogin as startOpenDesignLogin, type GetAccountStatusOptions, type StartLoginOptions } from './opendesign.ts';
 import { DEFAULT_WAVESPEED_BASE_URL, generateWaveSpeedMedia, listWaveSpeedModels } from './wavespeed.ts';
 
 export interface CustomAgentConfig {
@@ -2383,6 +2365,8 @@ export class ProviderService {
       return {};
     }
 
+    const localImageAgent = modality === 'image' ? parseLocalCodingAgentImageId(rawModel, rawProviderId) : undefined;
+    if (localImageAgent) return { model: buildLocalCodingAgentImageModelId(localImageAgent), providerId: LOCAL_CODING_AGENT_PROVIDER_ID };
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, rawProviderId);
     const enabled = providers.filter((p) => p.enabled);
@@ -2803,6 +2787,8 @@ export class ProviderService {
   async generateImage(req: ImageGenerationRequest): Promise<MediaGenerationResult> {
     currentGeneration()?.move('prepare');
     req.signal?.throwIfAborted();
+    const localImg = await tryDispatchLocalAgentImage(req, (await this.getUserSettings()).defaultModels?.image, (id) => currentGeneration()?.resolved(id, LOCAL_CODING_AGENT_PROVIDER_ID, 'local-agent'), saveOutputIfRequested);
+    if (localImg) return localImg;
     const { model, provider } = await this.resolveModel(req.model, 'image', req.requiredProviderId ?? req.providerId, req.signal, {
       requireProvider: req.requiredProviderId !== undefined,
       mode: req.mode,
@@ -3464,6 +3450,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
           audioTrackKind: data.audioTrackKind,
         };
         const rawModel = data.model?.trim() || '';
+        if (type === 'image' && isLocalCodingAgentImageModel(rawModel, data.providerId)) continue;
         if (type === 'audio' && canonicalizeAudioRequest(context.mode, context.audioTrackKind) === 'text-to-speech') {
           const { model } = await service.resolveModel(rawModel || undefined, type, data.providerId, signal, context);
           const state = speechVoiceState(model, data);

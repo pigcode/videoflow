@@ -97,3 +97,23 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
 export function getLocalAgentProbeCopy(locale: string): LocalAgentProbeCopy {
   return locale === 'zh-CN' ? COPY['zh-CN'] : COPY['en-US'];
 }
+
+export function getLocalAgentNodeAvailabilityCopy(isZh: boolean) {
+  return isZh
+    ? {
+        unsupportedText: (label: string) =>
+          `本地 Coding Agent「${label}」暂不支持节点只读文本运行，请切换为 Codex / Claude Code / Antigravity 等受支持的本地 Agent 或其他模型。`,
+        unsupportedImage: (label: string) =>
+          `本地 Coding Agent「${label}」暂不支持节点原生生图，请切换为 Codex / Antigravity / Gemini CLI 或其他图片模型。`,
+        notInstalled: (label: string) =>
+          `本地 Coding Agent「${label}」未安装或暂不可用，请在设置中检查本地 Agent 或切换为其他可用模型。`,
+      }
+    : {
+        unsupportedText: (label: string) =>
+          `Local Coding Agent "${label}" does not support read-only node text execution. Switch to a supported local agent (such as Codex, Claude Code, or Antigravity) or another model.`,
+        unsupportedImage: (label: string) =>
+          `Local Coding Agent "${label}" does not support native image generation nodes. Switch to Codex, Antigravity, Gemini CLI, or another image model.`,
+        notInstalled: (label: string) =>
+          `Local Coding Agent "${label}" is not installed or unavailable. Check Local Agents in Settings or switch to another model.`,
+      };
+}

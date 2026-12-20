@@ -1,0 +1,6 @@
+{
+  "imageSummaryZh": "通过本机已安装的 {name} 原生生图工具生成或编辑图片",
+  "imageSummaryEn": "Generate or edit images via local {name} native image tools",
+  "textSummaryZh": "通过本机已安装的 {name} 执行剧本拆解与文本生成",
+  "textSummaryEn": "Run script breakdown & text generation via local {name}"
+}

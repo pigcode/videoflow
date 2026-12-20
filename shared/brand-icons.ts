@@ -258,8 +258,10 @@ export function resolveModelBrandId(
   fallbackBrandId?: string,
 ): string | undefined {
   const raw = String(modelId || '').trim();
-  if (raw.toLowerCase().startsWith('local-agent/')) {
-    const agentId = raw.slice('local-agent/'.length).trim();
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('local-agent/') || lower.startsWith('local-agent-image/')) {
+    const slash = raw.indexOf('/');
+    const agentId = raw.slice(slash + 1).trim();
     const agentBrand = resolveAgentBrandId(agentId);
     if (agentBrand) return agentBrand;
   }

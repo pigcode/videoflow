@@ -1,6 +1,7 @@
 import h3Copy from './local-h3-copy.json' with { type: 'json' };
+import localAgentCopy from './local-agent-copy.json' with { type: 'json' };
 import type { ModelDescriptor } from './types.ts';
-import { isLocalCodingAgentModel } from './local-agent-models.ts';
+import { isAnyLocalCodingAgentModel } from './local-agent-models.ts';
 
 export type ModelTagTone = 'new' | 'hot' | 'value' | 'fast' | 'audio' | 'alpha';
 
@@ -111,11 +112,12 @@ export function estimateRunPowerCredits(costUsd?: number, explicitPower?: number
 }
 
 function resolveModelSummaries(model: ModelDescriptor): { zh: string; en: string } {
-  if (model.providerKind === 'local-agent' || isLocalCodingAgentModel(model.id, model.providerId)) {
+  if (model.providerKind === 'local-agent' || isAnyLocalCodingAgentModel(model.id, model.providerId)) {
     const customDesc = model.description?.trim();
+    const isImage = model.modality === 'image';
     return {
-      zh: customDesc || `通过本机已安装的 ${model.displayName} 执行剧本拆解与文本生成`,
-      en: customDesc || `Run script breakdown & text generation via local ${model.displayName}`,
+      zh: customDesc || (isImage ? localAgentCopy.imageSummaryZh : localAgentCopy.textSummaryZh).replace('{name}', model.displayName),
+      en: customDesc || (isImage ? localAgentCopy.imageSummaryEn : localAgentCopy.textSummaryEn).replace('{name}', model.displayName),
     };
   }
   const token = normalizeToken(model);
@@ -273,7 +275,7 @@ export function getModelPresentation(model: ModelDescriptor): ModelPresentationM
     }
   };
 
-  if (model.providerKind === 'local-agent' || isLocalCodingAgentModel(model.id, model.providerId)) {
+  if (model.providerKind === 'local-agent' || isAnyLocalCodingAgentModel(model.id, model.providerId)) {
     pushTag({ id: 'local-agent', labelZh: '本地 Agent', labelEn: 'Local Agent', tone: 'hot' });
   }
 
