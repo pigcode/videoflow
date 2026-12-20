@@ -6,7 +6,7 @@ import { uuidv7 } from '@shared/ids';
 import { selectedVideo } from '@shared/continuity';
 import type { FfmpegStatus, CanvasDocument, NodeTake } from '@shared/studio-types';
 import type { Candidate, ShotFiles, TransferRecord, CandidateRequest } from '@shared/control/types';
-import type { ControlFrame } from '@shared/control/tracks';
+import { croppedTableFace, type ControlFrame } from '@shared/control/tracks';
 import { resolveAssetAbsPath as abs, sha256File, writeJsonAtomic, type StudioStore } from '../studio/store';
 import { loadDetector, type Face, type Detection } from '../continuity/vision';
 import { gateForOutput, assessShot, takeSignature, latestReview } from '../continuity/gate';
@@ -45,7 +45,7 @@ export function deviations(
     palms: Point[] = [];
   for (const p of frame.people) {
     const pt = centroid(p.pose_keypoints_2d, [0, 14, 15], w, h);
-    if (pt && visible(p.face_keypoints_2d) > 26) {
+    if (pt && visible(p.face_keypoints_2d) > 26 && !croppedTableFace(frame, p)) {
       const dx = p.eyes.projected[0] / w - pt.x;
       faces.push({
         point: pt,

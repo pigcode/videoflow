@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron';
 import { writeFileAtomic } from '../studio/store';
-import type { SubtitlePngRenderer, SubtitleRenderSpec } from './ffmpeg';
+import { subtitleLayout, type SubtitlePngRenderer, type SubtitleRenderSpec } from './ffmpeg';
 
 const RENDER_HTML = `<!doctype html>
 <html>
@@ -50,7 +50,7 @@ window.__renderSubtitle = (spec) => {
     }
   } else {
     const lines = String(spec.text || '').split('\\n').filter(Boolean);
-    const fontSize = Math.max(22, Math.round(spec.height * 0.044));
+    const { fontSize, maxWidth } = spec;
     const lineHeight = Math.round(fontSize * 1.28);
     ctx.font = '600 ' + fontSize + 'px ' + fontStack;
     ctx.textAlign = 'center';
@@ -66,11 +66,11 @@ window.__renderSubtitle = (spec) => {
       ctx.shadowOffsetY = 2;
       ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.14));
       ctx.strokeStyle = 'rgba(0,0,0,0.92)';
-      ctx.strokeText(lines[i], spec.width / 2, y);
+      ctx.strokeText(lines[i], spec.width / 2, y, maxWidth);
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(lines[i], spec.width / 2, y);
+      ctx.fillText(lines[i], spec.width / 2, y, maxWidth);
     }
   }
 
@@ -118,6 +118,7 @@ export class ElectronSubtitleRenderer implements SubtitlePngRenderer {
     const payload = JSON.stringify({
       width: spec.width,
       height: spec.height,
+      ...subtitleLayout(spec.width, spec.height),
       text: spec.text,
       subtitle: spec.subtitle ?? null,
       kind: spec.kind,

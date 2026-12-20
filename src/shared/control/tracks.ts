@@ -190,3 +190,22 @@ export function tracksFor(
   };
 }
 export type ControlFrame = ReturnType<typeof tracksFor>;
+
+/** A cropped crown can have projected eyes behind it. Do not ask a hand insert
+ * to show a complete face just because some of those landmarks are in bounds.
+ * Work from the stored projection so older control packages get the same check. */
+export function croppedTableFace(frame: ControlFrame, person: ControlFrame['people'][number]): boolean {
+  if (!frame.props || !frame.camera) return false;
+  const { pos, target } = frame.camera;
+  if (pos[1] - target[1] <= Math.hypot(pos[0] - target[0], pos[2] - target[2])) return false;
+  const points = person.face_keypoints_2d;
+  let outside = 0;
+  let visible = 0;
+  for (let i = 0; i < points.length; i += 3) {
+    const x = points[i], y = points[i + 1];
+    if (x < 0 || x >= frame.canvas_width || y < 0 || y >= frame.canvas_height) outside++;
+    if (points[i + 2] > 0) visible++;
+  }
+  const total = points.length / 3;
+  return total > 0 && outside >= total * 0.1 && visible < total * 0.8;
+}

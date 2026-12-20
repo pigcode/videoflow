@@ -579,6 +579,7 @@ it('Colab 模板不收集位置、不默认公开端口、没有持久化结果�
   expect(sources[3]).toContain('T4');
   expect(sources[3]).toContain('--use-pytorch-cross-attention');
   expect(sources[4]).toContain('180 * 60');
+  expect(sources[4]).toContain("item.get('type', 'output') != 'output'");
   expect(sources[4]).toContain('os.path.ismount');
   expect(sources[4]).toContain('workflows');
   expect(sources[4]).not.toContain('while True:');

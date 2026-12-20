@@ -2,7 +2,7 @@ import {spatialProjection} from '@shared/space/projection';
 import { endOf, verbLabel, type Cue } from '@shared/acting/types';
 import type { Stage3DScene } from '@shared/staging';
 import type { ControlShot, TransferSettings } from '@shared/control/plan';
-import type { ControlFrame } from '@shared/control/tracks';
+import { croppedTableFace, type ControlFrame } from '@shared/control/tracks';
 import type { AssetRef } from '@shared/control/types';
 import { basename } from 'node:path';
 
@@ -44,13 +44,17 @@ export function describe(
   const focus = frames.slice(shot.head, shot.length - shot.tail);
   const roles = names.map((actor) => {
     const ps = focus.map((f) => f.people.find((item) => item.id === actor.id)!).filter(Boolean);
-    const face = ps.some(
-      (p) =>
-        visible(p.face_keypoints_2d) > 35 &&
-        p.pose_keypoints_2d[2] === 1 &&
-        p.pose_keypoints_2d[0] > frames[0].canvas_width * 0.12 &&
-        p.pose_keypoints_2d[0] < frames[0].canvas_width * 0.88,
-    );
+    const face = focus.some((frame) => {
+      const person = frame.people.find((item) => item.id === actor.id);
+      return (
+        person &&
+        visible(person.face_keypoints_2d) > 35 &&
+        person.pose_keypoints_2d[2] === 1 &&
+        person.pose_keypoints_2d[0] > frame.canvas_width * 0.12 &&
+        person.pose_keypoints_2d[0] < frame.canvas_width * 0.88 &&
+        !croppedTableFace(frame, person)
+      );
+    });
     const body = ps.some((p) => visible(p.pose_keypoints_2d.slice(3, 24)) >= 2);
     const fingers = ps.some((p) =>
       [p.hand_left_keypoints_2d, p.hand_right_keypoints_2d].some((h) => visible(h) >= 4),

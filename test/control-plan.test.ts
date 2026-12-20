@@ -9,6 +9,8 @@ const score = directScript(room, meetingExample);
 describe('预演转绘，按原帧号回剪', () => {
   it('竖屏九个镜头不变速、无重帧，笔尖机位保留 up，交接七帧完整落在同一镜头', () => {
     const shots = planShots(room, score, '9:16');
+    expect(shots.every((shot) => shot.mode === 'depth')).toBe(true);
+    expect(planShots(room, score, '9:16', 'pose').every((shot) => shot.mode === 'pose')).toBe(true);
     expect(shots.map((s) => s.end - s.start)).toEqual([25, 25, 79, 29, 54, 25, 80, 44, 23]);
     const indexes: number[] = [];
     for (const s of shots) {

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { cameraFor, depthWindow, tracksFor, type ControlFrame } from '@shared/control/tracks';
+import { cameraFor, croppedTableFace, depthWindow, tracksFor, type ControlFrame } from '@shared/control/tracks';
 import { frameInShot, type ControlShot } from '@shared/control/plan';
 import type { FilmAspect } from '@shared/staging';
 import type { Theater } from '../acting/theater';
@@ -69,15 +69,18 @@ export function paintPose(ctx: CanvasRenderingContext2D, frame: ControlFrame) {
     [15, 17],
   ];
   for (const p of frame.people) {
+    const cropped = croppedTableFace(frame, p);
     const body = p.pose_keypoints_2d;
-    links.forEach(([a, b], i) => edge(body, a, b, hue(i, 18, 33), 7));
-    for (let i = 0; i < 18; i++) dot(body, i, hue(i, 18), 3.8);
+    // The last five links start with neck-to-nose, followed by eyes and ears.
+    const joints = cropped ? links.slice(0, -5) : links;
+    joints.forEach(([a, b], i) => edge(body, a, b, hue(i, 18, 33), 7));
+    for (let i = cropped ? 1 : 0; i < (cropped ? 14 : 18); i++) dot(body, i, hue(i, 18), 3.8);
     for (let i = 0; i < 6; i++) dot(p.foot_keypoints_2d, i, hue(i, 6), 2.4);
     for (const palm of [p.hand_left_keypoints_2d, p.hand_right_keypoints_2d]) {
       for (let j = 0; j < 20; j++) edge(palm, j % 4 ? j : 0, j + 1, hue(j, 20), 2);
       for (let j = 0; j <= 20; j++) dot(palm, j, '#ec3335', 1.94);
     }
-    for (let j = 0; j < 70; j++) dot(p.face_keypoints_2d, j, 'white', 1.65);
+    if (!cropped) for (let j = 0; j < 70; j++) dot(p.face_keypoints_2d, j, 'white', 1.65);
   }
 }
 const flat = (color: string) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, toneMapped: false });

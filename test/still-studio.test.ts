@@ -16,6 +16,8 @@ import { VideoFlowDb } from '../src/main/db';
 import { StudioStore, sha256File } from '../src/main/studio/store';
 import { MemorySecretStore } from '../src/main/secrets';
 import { ProviderRegistry } from '../src/main/providers/registry';
+import { deviations } from '../src/main/control/compare';
+import { describe as describeShot } from '../src/main/control/describe';
 import { releasePath } from '../src/main/control/library';
 import { checkFrameImage, FrameService } from '../src/main/keyframes/service';
 import { agentStill } from '../src/main/keyframes/agent';
@@ -167,6 +169,35 @@ describe('白模自动定帧', () => {
       'portrait',
       'outfit',
     ]);
+  });
+  it('俯拍桌面裁掉的头顶不会引入人脸参考，意外多出脸仍需复核', () => {
+    const r = record();
+    const shot = r.shots[6];
+    const frame = control(r, shot);
+    const p = frame.people[0];
+    p.face_keypoints_2d = Array.from({ length: 70 }, (_, i) =>
+      i < 20 ? [640, 205, 0] : [491, 211, 1],
+    ).flat();
+    p.pose_keypoints_2d = [491, 211, 1];
+    p.eyes.projected = [280, 594, 1];
+    const settings = { ...r.settings, style: r.style };
+    const describeFrame = () =>
+      describeShot(r.source, settings, r.assets, shot, Array(shot.length).fill(frame));
+    expect(frameRecipe(r, shot, frame).refs.map((a) => a.kind)).not.toContain('portrait');
+    expect(describeFrame().refs).not.toContain('face.png');
+    expect(describeFrame().prompt).toContain('桌面插入');
+    expect(deviations(frame, { faces: [], palms: [] }).expectedFaces).toBe(0);
+    const face = { x: 0.83, y: 0.28, w: 0.13, h: 0.24, turn: 0, tone: [], score: 1 };
+    expect(deviations(frame, { faces: [face], palms: [] }).flags).toContain('入画人脸数不同');
+    // The same coordinates on a level camera are a cropped reaction shot.
+    const top = frame.camera;
+    frame.camera = control(r, r.shots[1]).camera;
+    expect(describeFrame().refs).toContain('face.png');
+    expect(deviations(frame, { faces: [face], palms: [] }).expectedFaces).toBe(1);
+    frame.camera = top;
+    p.face_keypoints_2d = Array.from({ length: 70 }, () => [491, 210, 1]).flat();
+    expect(frameRecipe(r, shot, frame).refs.map((a) => a.kind)).toContain('portrait');
+    expect(describeFrame().refs).toContain('face.png');
   });
   it('拒绝乱码、小图、错误画幅、白模回显、串场和被换掉的输入', async () => {
     const { r, frame, root, service, scope, request, write } = await sample();

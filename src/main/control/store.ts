@@ -14,7 +14,7 @@ import {
   type ShotFiles,
   type TransferResult,
 } from '@shared/control/types';
-import type { ControlFrame } from '@shared/control/tracks';
+import { croppedTableFace, type ControlFrame } from '@shared/control/tracks';
 import { resolveAssetAbsPath as abs, type StudioStore, sha256File, writeJsonAtomic } from '../studio/store';
 import { probeMedia, videoEncoderArgs } from '../media/ffmpeg';
 import { loadStage3DScene } from '../stage3d/service';
@@ -143,7 +143,10 @@ async function archiveShot(t: Task, shot: ControlShot) {
     regions.push('hands');
   if (
     kept.some((f) =>
-      f.people.some((p) => p.face_keypoints_2d.filter((v, i) => i % 3 === 2 && v > 0.5).length > 24),
+      f.people.some(
+        (p) => p.face_keypoints_2d.filter((v, i) => i % 3 === 2 && v > 0.5).length > 24
+          && !croppedTableFace(f, p),
+      ),
     )
   )
     regions.push('face');

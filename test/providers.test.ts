@@ -543,6 +543,43 @@ it('同一工作流同时输出视频、音频和图像时，保留全部媒体�
   expect(result.downloads[1].url).toContain('subfolder=voice');
 });
 
+it('ComfyUI 0.49 的 LoadVideo 预览不能作为生成回片，空结果也不回退到控制视频', async () => {
+  const input = { filename: 'shot_depth.mp4', type: 'input', metadata: { kind: 'video' } };
+  const temp = { filename: 'preview.mp4', type: 'temp' };
+  const output = { filename: 'take.mp4', subfolder: 'video', type: 'output' };
+  const srv = await startServer((_req, res) => {
+    res.end(
+      JSON.stringify({
+        live: {
+          status: { completed: true },
+          outputs: {
+            '7': { images: [input, temp] },
+            '17': { images: [output] },
+            '101': { images: [input], animated: [true] },
+            '111': { audio: [{ filename: 'guide.wav', type: 'input' }] },
+          },
+        },
+        empty: { status: { completed: true }, outputs: { '101': { images: [input, temp] } } },
+      }),
+    );
+  });
+  const db = new VideoFlowDb(':memory:');
+  openDbs.push(db);
+  const ctx = {
+    config: makeConfig('p', 'comfyui', srv.url),
+    secret: null,
+    endpoint: { id: 'web', label: 'web', baseUrl: srv.url, enabled: true, cuPerHour: 13.1 },
+  };
+  const provider = new ComfyUiProvider(db);
+  const result = await provider.poll(ctx, 'live');
+  expect(result.status).toBe('succeeded');
+  if (result.status !== 'succeeded') return;
+  expect(result.downloads).toHaveLength(1);
+  expect(result.downloads[0]).toMatchObject({ kind: 'video', suggestedExt: '.mp4' });
+  expect(new URL(result.downloads[0].url).searchParams.get('filename')).toBe('take.mp4');
+  expect((await provider.poll(ctx, 'empty')).status).toBe('failed');
+});
+
 it('下载不接受空文件、超限或卡住的响应体，并清理临时文件', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'vf-prov-stream-'));
   tempDirs.push(dir);

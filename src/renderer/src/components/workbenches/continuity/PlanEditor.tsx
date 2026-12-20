@@ -64,6 +64,7 @@ export function PlanEditor({
   save,
   onGuide,
   importGuide,
+  onActionImage,
   onFrame,
 }: {
   seriesId: string;
@@ -73,6 +74,7 @@ export function PlanEditor({
   save: (plan: BlockingPlan) => void;
   onGuide: (motion: MotionGuide | null) => void;
   importGuide: (kind: MotionGuide['kind']) => void;
+  onActionImage: (frame: number) => void;
   onFrame: () => void;
 }) {
   const { actors, props } = plan.view;
@@ -83,6 +85,14 @@ export function PlanEditor({
   const nextTime = Math.round((maxDuration + last.startSec) * 500) / 1000;
   const guide = node.video?.motion;
   const [kind, setKind] = useState<MotionGuide['kind']>(guide?.kind ?? 'rehearsal');
+  const action = guide?.actionGuide;
+  const [frameInput, setFrameInput] = useState(String(action?.frame ?? (plan.control?.last ?? 1) - 1));
+  const targetFrame = Number(frameInput);
+  const validFrame =
+    plan.control &&
+    Number.isInteger(targetFrame) &&
+    targetFrame > plan.control.first &&
+    targetFrame < plan.control.last;
   const canCarry =
     prior?.view.sceneId === plan.view.sceneId &&
     prior.props.some((p) => plan.props.some((o) => p.id === o.id));
@@ -366,6 +376,77 @@ export function PlanEditor({
               {plan.control.first} 帧（从 0 起算）。
               {guide?.audioPath ? '原对白会作为独立时间引导发送。' : ''}
             </div>
+            {guide && plan.control.last > plan.control.first + 1 && (
+              <div
+                className="space-y-2 rounded-lg bg-[var(--bg-canvas)] p-2 text-[11px]"
+                data-testid="action-guide"
+              >
+                <b>动作完成帧 · 可选</b>
+                <p className="text-[var(--ink-secondary)]">
+                  导入同机位的收笔、接表或合夹图，生成时会随控制视频一起发送。
+                </p>
+                <div className="flex items-center gap-2">
+                  {action && (
+                    <img
+                      width={44}
+                      height={60}
+                      className="h-[60px] rounded object-contain"
+                      alt="动作完成帧"
+                      src={createMediaUrl(seriesId, action.path)}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <label>
+                      控制帧 F
+                      <input
+                        className={field}
+                        type="number"
+                        aria-label="动作完成帧号"
+                        min={plan.control.first + 1}
+                        max={plan.control.last - 1}
+                        value={frameInput}
+                        step={1}
+                        onChange={(e) => setFrameInput(e.target.value)}
+                      />
+                    </label>
+                    <div className="mt-1 text-[var(--ink-muted)]">
+                      允许 {plan.control.first + 1}–{plan.control.last - 1}{' '}
+                      {action ? ' · 已设 F' + action.frame : ''}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    className="vf-btn-dark px-2 py-1"
+                    disabled={!plan.keyframePath || !validFrame}
+                    onClick={() => onActionImage(targetFrame)}
+                  >
+                    {action ? '更换完成图' : '导入完成图'}
+                  </button>
+                  {action && (
+                    <>
+                      <button
+                        className="vf-btn-dark px-2 py-1"
+                        type="button"
+                        disabled={!validFrame || targetFrame === action.frame}
+                        onClick={() => onGuide({ ...guide, actionGuide: { ...action, frame: targetFrame } })}
+                      >
+                        应用帧号
+                      </button>
+                      <button
+                        className="vf-btn-ghost px-2 py-1"
+                        type="button"
+                        onClick={() => onGuide({ ...guide, actionGuide: undefined })}
+                      >
+                        移除完成图
+                      </button>
+                    </>
+                  )}
+                </div>
+                {!plan.keyframePath && <p>请先选用主定帧。</p>}
+              </div>
+            )}
             <div className="flex gap-2">
               {(['pose', 'depth'] as const).map((mode) => (
                 <button

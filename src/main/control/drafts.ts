@@ -13,7 +13,7 @@ import { endOf, type Cue } from '@shared/acting/types';
 import { tableAt } from '@shared/acting/step';
 import { positionForNewNode } from '@shared/continuity';
 import type { TransferRecord, ShotFiles, DraftPlan } from '@shared/control/types';
-import type { ControlFrame } from '@shared/control/tracks';
+import { croppedTableFace, type ControlFrame } from '@shared/control/tracks';
 import { resolveAssetAbsPath } from '../studio/store';
 import { phrase, visible, who } from './describe';
 
@@ -70,7 +70,7 @@ export function blockFor(record: TransferRecord, shot: ShotFiles, tracks: Contro
       continue;
     }
     setMark(a, p.pose_keypoints_2d.slice(0, 3) as Vec3);
-    a.visible = a.visible && visible(p.face_keypoints_2d) > 26;
+    a.visible = a.visible && visible(p.face_keypoints_2d) > 26 && !croppedTableFace(first, p);
     a.pos = p.root;
     a.gazeAt = p.eyes.target;
   }

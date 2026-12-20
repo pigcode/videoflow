@@ -18,6 +18,8 @@ import {
   renderMaster,
   renderQcSheet,
   resolveFfmpeg,
+  formatSrt,
+  subtitleLayout,
   wrapCjkLine,
   type SubtitlePngRenderer,
 } from '../src/main/media/ffmpeg';
@@ -365,6 +367,36 @@ describe('FFmpeg resolution, managed download & media pipeline', () => {
     expect(trimProbe.durationSec).toBeGreaterThan(0.5);
   }, 30_000);
 
+  it('keeps CJK subtitles inside portrait frames without shrinking landscape text', () => {
+    for (const [width, height] of [
+      [540, 960],
+      [720, 1280],
+      [1080, 1920],
+      [2160, 3840],
+    ]) {
+      const { fontSize, lineUnits, maxWidth } = subtitleLayout(width, height);
+      const line = '一二三四五六七八九十甲乙丙！';
+      expect(wrapCjkLine(line, lineUnits)).toBe(line);
+      expect(lineUnits * fontSize).toBeLessThanOrEqual(maxWidth);
+      expect(maxWidth).toBeLessThanOrEqual(width * 0.88);
+      expect(wrapCjkLine(line + '下一句', lineUnits)).toContain('\n');
+    }
+    expect(subtitleLayout(1920, 1080)).toMatchObject({ fontSize: 48, lineUnits: 18 });
+  });
+
+  it('joins only the same uninterrupted line and speaker across cuts at SRT precision', () => {
+    const a = { id: 'a', startSec: 0, endSec: 28 / 24, text: '台词', speaker: '甲' };
+    const b = { ...a, id: 'b', startSec: 1.167, endSec: 2 };
+    const c = { ...a, id: 'c', startSec: 2, endSec: 3 };
+    const cuts = [a.endSec, b.endSec];
+    expect(formatSrt([a, b, c], cuts)).toBe('1\n00:00:00,000 --> 00:00:03,000\n台词\n');
+    expect(a.endSec).toBe(28 / 24);
+    expect(formatSrt([a, b])).toContain('2\n00:00:01,167');
+    for (const change of [{ speaker: '乙' }, { text: '嗯' }, { startSec: 1.17 }, { startSec: 1 }]) {
+      expect(formatSrt([a, { ...b, ...change }], cuts)).toContain('\n2\n');
+    }
+  });
+
   it('wraps CJK and ASCII text by visual width without orphan characters', () => {
     expect(wrapCjkLine('准备发版！VideoFlow 实测完成', 18)).toBe('准备发版！VideoFlow 实测完成');
     expect(wrapCjkLine('一二三四五六七八九十一二三四五六七八九十', 18)).toContain('\n');
@@ -427,6 +459,50 @@ it.skipIf(!local.ffmpegPath || !local.ffprobePath)('成片应用入出点、变�
   expect(last[0]).toBeLessThan(first[0] / 8);
   expect(last[1]).toBeGreaterThan(3);
   expect(last[2]).toBeLessThan(first[2] / 8);
+}, 30_000);
+
+it.skipIf(!local.ffmpegPath || !local.ffprobePath)('连续对白替换镜头原声，跨切点不重播，可补静音和独立混音', async () => {
+  const ff = local.ffmpegPath!, probe = local.ffprobePath!;
+  const root = mkdtempSync(join(tmpdir(), 'vf-dialogue-'));
+  tempDirs.push(root);
+  const { preferredEncoder } = await probeCapabilities(ff, probe, local.source);
+  const src = join(root, '原片.mp4'), stem = join(root, '对白.wav'), sfx = join(root, '效果.wav');
+  const run = (...args: string[]) => execFileSync(ff, ['-v', 'error', '-y', ...args]);
+  run('-f', 'lavfi', '-i', 'color=blue:s=320x180:d=1:r=24', '-f', 'lavfi', '-i',
+    'sine=frequency=440:duration=1', '-c:v', 'mpeg4', '-c:a', 'aac', src);
+  run('-f', 'lavfi', '-i', 'sine=frequency=900:duration=0.5', '-f', 'lavfi', '-i',
+    'sine=frequency=1300:duration=0.25', '-filter_complex', '[0:a][1:a]concat=n=2:v=0:a=1', stem);
+  run('-f', 'lavfi', '-i', 'sine=frequency=1700:duration=2', sfx);
+  const opts = {
+    shots: ['a', 'b'].map((id, i) => ({ id, videoPath: src, durationSec: 0.5, hasNativeAudio: !i,
+      subtitles: [{ id, text: id, startSec: 0, endSec: 0.4 }] })),
+    width: 320, height: 180, fps: 24, dialoguePath: stem,
+    outPath: join(root, 'out.mp4'), srtPath: join(root, 'out.srt'), workDir: join(root, 'work'),
+    subtitleMode: 'soft' as const, hasLibass: false, preferredEncoder, ffprobePath: probe,
+  };
+  const tones = (t: string) => {
+    const pcm = run('-ss', t, '-i', opts.outPath, '-vn', '-t', '0.1', '-ac', '1', '-ar', '8000', '-f', 'f32le', '-');
+    return [440, 900, 1300, 1700].map(f => {
+      let x = 0, y = 0;
+      for (let i = 0; i < pcm.length / 4; i++) {
+        const phase = 2 * Math.PI * f * i / 8000;
+        x += pcm.readFloatLE(i * 4) * Math.sin(phase);
+        y += pcm.readFloatLE(i * 4) * Math.cos(phase);
+      }
+      return Math.hypot(x, y);
+    });
+  };
+  for (const withFx of [false, true]) {
+    await renderMaster(ff, { ...opts, sfxPath: withFx ? sfx : null });
+    expect((await probeMedia(probe, opts.outPath)).durationSec).toBeCloseTo(1, 1);
+    const first = tones('0.16'), second = tones('0.58'), tail = tones('0.85');
+    expect(first[1]).toBeGreaterThan(3);
+    expect(second[2]).toBeGreaterThan(3);
+    expect(Math.max(first[0], second[0], second[1], tail[2])).toBeLessThan(0.3);
+    if (withFx) expect(tail[3]).toBeGreaterThan(3);
+    else expect(Math.max(...tail)).toBeLessThan(0.3);
+  }
+  await expect(renderMaster(ff, { ...opts, dialoguePath: join(root, 'missing.wav') })).rejects.toThrow('对白文件缺失');
 }, 30_000);
 
 it('成片拒绝无画面镜头，保留独立的子画布剪辑和导出记录', async () => {

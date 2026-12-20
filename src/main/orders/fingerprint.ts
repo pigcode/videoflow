@@ -230,6 +230,7 @@ export function preflightShot(
   }
 
   const references: [string, string[]][] = [
+    ['动作完成帧', node.video?.motion?.actionGuide ? [node.video.motion.actionGuide.path] : []],
     ['控制视频', node.video?.motion ? [node.video.motion.path] : []],
     ['对白时间引导', node.video?.motion?.audioPath ? [node.video.motion.audioPath] : []],
     ['参考图', resolved.refImages],
@@ -274,6 +275,25 @@ export function preflightShot(
 
   if (node.kind === 'Video' && video) {
     if (video.motion) {
+      const action = video.motion.actionGuide,
+        ctl = node.shotMeta?.blocking?.control;
+      if (action) {
+        if (!ctl || video.mode !== 'Ref2va' || resolved.anchorIndex === undefined)
+          errors.push('动作完成帧需要已选择主定帧的 Ref2va 控制镜头');
+        if (
+          !Number.isInteger(action.frame) ||
+          action.frame <= (ctl?.first ?? 0) ||
+          action.frame >= (ctl?.last ?? video.lengthFrames) ||
+          action.frame >= video.lengthFrames
+        )
+          errors.push('动作完成帧应晚于主定帧并位于回剪区间内');
+        if (
+          !/\.(?:png|webp|jpe?g)$/i.test(action.path) ||
+          action.path === locked ||
+          action.path === node.shotMeta?.blocking?.snapshotPath
+        )
+          errors.push('请单独选择动作完成后的真人定帧');
+      }
       if ((video.motion.audioPath || video.motion.anchorFrame!==undefined) && video.mode!=='Ref2va')
         errors.push('预演转绘的对白和定帧需要使用 H3 多参考模式');
       if(video.motion.anchorFrame!==undefined&&video.motion.anchorFrame>=video.lengthFrames)errors.push('引导定帧已超出镜头，请重做拆镜');

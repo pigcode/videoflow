@@ -1084,6 +1084,7 @@ export class OrderManager extends EventEmitter {
           return;
         }
       }
+      const motion = p.motion ? motionSchema.parse(p.motion) : undefined;
       // Persist the boundary before POST. A crash after this point may have incurred a charge.
       p.dispatchStarted = true;
       this.db.updateOrder(order.orderId, { endpointId: endpoint?.id ?? null, payload: p });
@@ -1102,11 +1103,14 @@ export class OrderManager extends EventEmitter {
         fps: typeof p.fps === 'number' ? p.fps : 24,
         durationSec: Number(p.lengthFrames) / (Number(p.fps) || 24),
         anchorIndex: typeof p.anchorIndex === 'number' ? p.anchorIndex : undefined,
-        motion: p.motion
+        motion: motion
           ? {
-              ...motionSchema.parse(p.motion),
-              path: resolveAssetAbsPath(seriesRoot, motionSchema.parse(p.motion).path),
-              audioPath: motionSchema.parse(p.motion).audioPath ? resolveAssetAbsPath(seriesRoot,motionSchema.parse(p.motion).audioPath!) : undefined,
+              ...motion,
+              path: resolveAssetAbsPath(seriesRoot, motion.path),
+              audioPath: motion.audioPath ? resolveAssetAbsPath(seriesRoot, motion.audioPath) : undefined,
+              actionGuide: motion.actionGuide
+                ? { ...motion.actionGuide, path: resolveAssetAbsPath(seriesRoot, motion.actionGuide.path) }
+                : undefined,
             }
           : undefined,
         refVideoPaths: Array.isArray(p.refVideos)

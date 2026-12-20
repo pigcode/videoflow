@@ -120,6 +120,7 @@ export async function exportEpisodeMedia(
       preferredEncoder: ff.preferredEncoder,
       ffprobePath: ff.ffprobePath,
       loudnessLufs: master.loudnessLufs,
+      dialoguePath: fullPath(canvas.dialoguePath),
       subtitleRenderer,
       onProgress,
       bgmPath: fullPath(opts.bgmPath === undefined ? master.bgmPath : opts.bgmPath),

@@ -338,9 +338,9 @@ export function ContinuityWorkbench({
     setPreviousEnd({ id: node.id, end: edit.trimEndSec });
     patch({ shotMeta: { ...node.shotMeta, trimEndSec: endSec } });
   }
-  async function pickFile(image: boolean) {
+  async function pickFile(image: boolean, title?: string) {
     const path = await api.openFile({
-      title: image ? '导入本镜定稿关键帧' : '选择本地视频',
+      title: title ?? (image ? '导入本镜定稿关键帧' : '选择本地视频'),
       filters: [
         image
           ? { name: '关键帧', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
@@ -399,6 +399,22 @@ export function ContinuityWorkbench({
   const guide = (motion: MotionGuide | null) => {
     if (node?.video) patch({ video: { ...node.video, motion } });
   };
+  function importActionImage(frame: number) {
+    void task('核对动作完成帧', async () => {
+      const video = node?.video;
+      if (!video?.motion || !plan?.control || !plan.keyframePath) return;
+      const path = await pickFile(true, '选择同机位的动作完成图');
+      if (!path) return;
+      const img = new Image();
+      img.src = media(path);
+      await img.decode();
+      const target = video.width / video.height;
+      if (Math.abs(img.naturalWidth / img.naturalHeight / target - 1) > 0.06)
+        throw Error('画幅与控制镜头不符');
+      guide({ ...video.motion, actionGuide: { path, frame } });
+      onNotify('已设置控制 F' + frame + ' 的动作完成图，请重新核对定帧');
+    });
+  }
   function importGuide(kind: MotionGuide['kind']) {
     void task('核对控制视频', async () => {
       if (!node?.video) return;
@@ -904,6 +920,7 @@ export function ContinuityWorkbench({
                       </p>
                     </details>
                     <PlanEditor
+                      key={[node.id, plan.control?.release, node.video?.motion?.actionGuide?.frame].join('-')}
                       seriesId={seriesId}
                       plan={plan}
                       prior={prior?.node.shotMeta?.blocking}
@@ -911,6 +928,7 @@ export function ContinuityWorkbench({
                       save={savePlan}
                       onGuide={guide}
                       importGuide={importGuide}
+                      onActionImage={importActionImage}
                       onFrame={() => {
                         setTab('keyframe');
                         setAdjacent(false);

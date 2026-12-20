@@ -130,7 +130,9 @@ export function planShots(
         tail,
         offset,
         length,
-        mode: mode === 'auto' ? (scene.space || insert || (contact && !/抬眼|回话/.test(name)) ? 'depth' : 'pose') : mode,
+        // A skeleton alone cannot constrain the table or the empty chair in a reverse angle.
+        mode:
+          mode === 'auto' ? (scene.space || score.stationery || insert || contact ? 'depth' : 'pose') : mode,
       });
       start = end;
     }

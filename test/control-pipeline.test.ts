@@ -68,6 +68,39 @@ describe('本地转绘工作流', () => {
       }),
     ).toThrow('定帧');
   });
+  it('主定帧和动作完成图依次作为引导，保留声音并拒绝无效帧号', () => {
+    const build = (frame: number, anchorIndex?: number) =>
+      buildMinimaxH3Ref2vaWorkflow({
+        refImages: ['before.png'],
+        prompt: '',
+        refAudios: [],
+        steps: 8,
+        seed: 7,
+        width: 576,
+        height: 1024,
+        length: 124,
+        anchorIndex,
+        motion: {
+          path: 'depth.mp4',
+          kind: 'depth',
+          anchorFrame: 22,
+          strength: 1,
+          audioPath: 'voice.wav',
+          actionGuide: { path: 'signed.png', frame },
+        },
+      });
+    const g = build(96, 0);
+    expect(g['110'].inputs.frame_idx).toBe(22);
+    expect(g['114']).toMatchObject({ class_type: 'LoadImage', inputs: { image: 'signed.png' } });
+    expect(g['115']).toMatchObject({
+      class_type: 'MiniMaxH3AddGuide',
+      inputs: { image: ['114', 0], positive: ['110', 0], frame_idx: 96 },
+    });
+    expect(g['112'].inputs.positive).toEqual(['115', 0]);
+    expect(g['9'].inputs.conditioning).toEqual(['112', 0]);
+    for (const f of [1, 22, 124, 34.5]) expect(() => build(f, 0)).toThrow('动作完成帧');
+    expect(() => build(96)).toThrow('动作完成帧');
+  });
   it('检查图无需模型，双控图连接两个补丁，局部修复使用真人底片并在解码后恢复遮罩外像素', () => {
     const graph = checkGraph(shot);
     expect(graph['42'].inputs).toMatchObject({ batch_index: 35, length: 54 });

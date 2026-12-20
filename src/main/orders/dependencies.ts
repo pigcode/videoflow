@@ -34,11 +34,12 @@ export function takeInputs(order: VideoOrderRecord): TakeInputs | undefined {
 }
 
 export function mediaInputs(payload: Record<string, unknown>) {
+  const motion = payload.motion ? motionSchema.parse(payload.motion) : undefined;
   return [
     ...paths(payload.refImages),
     ...paths(payload.refAudios),
     ...paths(payload.refVideos),
-    ...(payload.motion ? [motionSchema.parse(payload.motion).path, motionSchema.parse(payload.motion).audioPath].filter((s):s is string=>!!s) : []),
+    ...[motion?.path, motion?.audioPath, motion?.actionGuide?.path].filter((s): s is string => !!s),
     ...(typeof payload.firstFrame === 'string' ? [payload.firstFrame] : []),
     ...(typeof payload.lastFrame === 'string' ? [payload.lastFrame] : []),
   ];
@@ -52,6 +53,7 @@ export function orderFingerprint(
 ) {
   const pending = new Set(paths(p.dependencies).map(pendingPath));
   const files = mediaInputs(p);
+  const motion = p.motion ? motionSchema.parse(p.motion) : undefined;
   return computeInputFingerprint(
     {
       modality: p.modality,
@@ -59,12 +61,13 @@ export function orderFingerprint(
       imageCount: paths(p.refImages).length,
       audioCount: paths(p.refAudios).length,
       videoCount: paths(p.refVideos).length,
-      ...(p.motion
+      ...(motion
         ? {
-            controlKind: motionSchema.parse(p.motion).kind,
-            controlStrength: motionSchema.parse(p.motion).strength,
-            ...(motionSchema.parse(p.motion).audioPath?{guidedAudio:true}:{}),
-            ...(motionSchema.parse(p.motion).anchorFrame!==undefined?{anchorFrame:motionSchema.parse(p.motion).anchorFrame}:{}),
+            controlKind: motion.kind,
+            controlStrength: motion.strength,
+            ...(motion.actionGuide ? { actionFrame: motion.actionGuide.frame } : {}),
+            ...(motion.audioPath ? { guidedAudio: true } : {}),
+            ...(motion.anchorFrame !== undefined ? { anchorFrame: motion.anchorFrame } : {}),
           }
         : {}),
       ...(typeof p.anchorIndex === 'number' ? { anchorIndex: p.anchorIndex } : {}),

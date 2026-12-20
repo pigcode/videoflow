@@ -74,6 +74,7 @@ const supported: Record<CanvasMutationOp['type'], z.ZodType> = {
   addEdge: z.object({ edge }),
   deleteEdge: z.object({ edgeId: id }),
   reorderStoryboard: z.object({ nodeIds: z.array(id) }),
+  setDialogueTrack: z.object({ path: z.string().min(1).max(512).nullable() }),
   setConsistencyLock: z.object({ lock: z.object({ entityIds: z.array(id) }).nullable() }),
   selectTake: z.object({ nodeId: id, takeId: id }),
   updateTakeTags: z.object({ nodeId: id, takeId: id, tags: z.array(id) }),
@@ -118,6 +119,10 @@ export const editOpsSchema = {
       type: { type: 'string', enum: [...Object.keys(supported), 'bridgeShots', ...stagingOperations] },
       lengthFrames: { type: 'integer', enum: BRIDGE_LENGTHS },
       keepDuration: { type: 'boolean' },
+      path: {
+        type: ['string', 'null'],
+        description: 'setDialogueTrack 使用系列内音频相对路径，从零秒替换当前画布的镜头原声。传 null 恢复各镜原声。',
+      },
       title: { type: 'string' },
       stageNodeId: { type: 'string' },
       spaceId:{type:'string'},version:{type:'integer'},visit:{type:'object',description:'from,to,approach,leave,arrive,reverse,speaker,visitorLine,hostLine,gesture,note'},

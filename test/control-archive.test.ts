@@ -162,7 +162,34 @@ it('校验构图后离线批处理使用回剪起点和对白，改动引导会�
     expect(graph['112'].inputs.positive).toEqual(['110', 0]);
     expect(job.controls).toHaveLength(2);
     expect(graph['111'].inputs.audio).toBe(job.controls[1]);
+    const original = await store.getCanvas(s, episode.id, 'main');
+    const action = { path: pack.path + '/received.png', frame: 65 };
+    writeFileSync(join(base, 'received.png'), 'both hands');
+    const withAction = await store.mutateCanvas(s, episode.id, original.revision, [
+      {
+        type: 'updateNode',
+        nodeId: node.id,
+        patch: { video: { ...node.video!, motion: { ...node.video!.motion!, actionGuide: action } } },
+      },
+    ]);
+    expect(gateForGeneration(withAction.canvas.nodes[0], withAction.canvas, dir, context).join()).toContain(
+      '重新审核',
+    );
+    await store.updateReview(s, episode.id, 'main', node.id, (n, c) =>
+      decideReview(n, c, dir, 'keyframe', 'approved', '测试动作图', context),
+    );
+    const checked = await exportBatchPackage(store, s, episode.id, { all: true });
+    const revised = JSON.parse(readFileSync(join(checked.batchDir, 'batch_jobs.json'), 'utf8'))[0];
+    const wf = JSON.parse(readFileSync(join(checked.batchDir, 'workflows', revised.id + '.json'), 'utf8'));
+    expect(revised.controls).toHaveLength(3);
+    expect(wf['114'].inputs.image).toBe(revised.controls[2]);
+    expect(wf['115'].inputs.frame_idx).toBe(65);
+    expect(wf['112'].inputs.positive).toEqual(['115', 0]);
+    expect(readFileSync(join(checked.batchDir, 'inputs', wf['114'].inputs.image), 'utf8')).toBe('both hands');
     const final = await store.getCanvas(s, episode.id, 'main');
+    writeFileSync(join(base, 'received.png'), 'modified hands');
+    expect(gateForGeneration(final.nodes[0], final, dir, context).join()).toContain('重新审核');
+    writeFileSync(join(base, 'received.png'), 'both hands');
     writeFileSync(join(base, 'inputs/timing.wav'), 'new audio');
     expect(gateForGeneration(final.nodes[0], final, dir, context).join()).toContain('重新审核');
   } finally {

@@ -18,6 +18,9 @@ export const motionSchema = z.object({
   path: z.string().min(1),
   strength: z.number().min(0.01).max(2),
   audioPath: z.string().min(1).max(512).optional(),
+  actionGuide: z
+    .object({ path: z.string().min(1).max(512), frame: z.number().int().min(1).max(3599) })
+    .optional(),
   // First retained frame inside a longer motion-controlled take.
   anchorFrame: z.number().int().nonnegative().max(3599).optional(),
 });

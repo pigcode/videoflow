@@ -1,7 +1,7 @@
 import {spatialProjection,type Projection} from './space/projection';
 import { pointLabel, stationeryGuide } from './control/still-layout';
 import type { TransferRecord, ShotFiles } from './control/types';
-import type { ControlFrame } from './control/tracks';
+import { croppedTableFace, type ControlFrame } from './control/tracks';
 import type { DeskScope } from './stage-publish';
 import type { ProviderConfigRecord } from './studio-types';
 
@@ -105,6 +105,7 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
     .map((p) => {
       const face =
         count(p.face_keypoints_2d) > 34 &&
+        !croppedTableFace(first, p) &&
         p.pose_keypoints_2d[2] > 0 &&
         p.pose_keypoints_2d[0] > w * 0.1 &&
         p.pose_keypoints_2d[0] < w * 0.9;

@@ -492,6 +492,14 @@ export async function extractAudioClip(
   return outWavPath;
 }
 
+/** Keep a fourteen-character line inside the portrait safe area, including its outline. */
+export function subtitleLayout(width: number, height: number) {
+  const maxWidth = Math.floor(width * 0.88);
+  const fontSize = Math.max(14, Math.round(Math.min(height * 0.044, width * 0.059)));
+  const lineUnits = Math.max(1, Math.min(18, Math.floor(maxWidth / fontSize)));
+  return { fontSize, maxWidth, lineUnits };
+}
+
 export function wrapCjkLine(text: string, maxUnits = 18): string {
   const lines: string[] = [];
   for (const para of text.split(/\r?\n/)) {
@@ -524,9 +532,30 @@ function fmtSrtTime(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
 }
 
-export function formatSrt(cues: SubtitleCue[]): string {
-  return cues
-    .map((cue, idx) => `${idx + 1}\n${fmtSrtTime(cue.startSec)} --> ${fmtSrtTime(cue.endSec)}\n${wrapCjkLine(cue.text)}\n`)
+export function formatSrt(cues: SubtitleCue[], cutTimes: number[] = []): string {
+  const cuts = new Set(cutTimes.map((t) => Math.round(t * 1000)));
+  const lines: SubtitleCue[] = [];
+  for (const cue of cues) {
+    const last = lines.at(-1);
+    const start = Math.round(cue.startSec * 1000);
+    // A continuous utterance split for per-shot rendering should remain one subtitle.
+    if (
+      last &&
+      cuts.has(start) &&
+      start === Math.round(last.endSec * 1000) &&
+      last.text === cue.text &&
+      (last.speaker ?? null) === (cue.speaker ?? null)
+    ) {
+      last.endSec = cue.endSec;
+    } else {
+      lines.push({ ...cue });
+    }
+  }
+  return lines
+    .map(
+      (cue, idx) =>
+        `${idx + 1}\n${fmtSrtTime(cue.startSec)} --> ${fmtSrtTime(cue.endSec)}\n${wrapCjkLine(cue.text)}\n`,
+    )
     .join('\n');
 }
 
@@ -602,6 +631,7 @@ export interface RenderMasterOptions {
   hasLibass: boolean;
   preferredEncoder: string | null;
   loudnessLufs?: number;
+  dialoguePath?: string | null;
   bgmPath?: string | null;
   bgmVolume?: number;
   sfxPath?: string | null;
@@ -771,7 +801,7 @@ async function normalizeShotSegment(
       const start = Math.max(0, overlays[i].start).toFixed(3);
       const end = Math.min(safeDur, overlays[i].end).toFixed(3);
       const outLabel = i === overlays.length - 1 ? '[vout]' : `[vov${i}]`;
-      parts.push(`${currentLabel}[${idx}:v]overlay=0:0:enable='between(t,${start},${end})'${outLabel}`);
+      parts.push(`${currentLabel}[${idx}:v]overlay=0:0:enable='gte(t,${start})*lt(t,${end})'${outLabel}`);
       currentLabel = outLabel;
     }
     args.push('-filter_complex', parts.join(';'), '-map', '[vout]', '-map', audioMap);
@@ -838,6 +868,12 @@ export async function renderMaster(
   await mkdir(join(opts.outPath, '..'), { recursive: true });
   await mkdir(join(opts.srtPath, '..'), { recursive: true });
 
+  if (opts.dialoguePath) {
+    if (!existsSync(opts.dialoguePath)) throw new Error('连续对白文件缺失，请重新导入或恢复镜头原声');
+    if (opts.ffprobePath && !(await probeMedia(opts.ffprobePath, opts.dialoguePath)).hasAudio)
+      throw new Error('连续对白文件没有可用音轨，请重新导入');
+  }
+
   let effectiveSubtitleMode: SubtitleMode = opts.subtitleMode;
   if (effectiveSubtitleMode === 'hard_libass' && !opts.hasLibass) {
     effectiveSubtitleMode = opts.subtitleRenderer ? 'hard_png_overlay' : 'soft';
@@ -854,6 +890,7 @@ export async function renderMaster(
     const durationSec = computeEffectiveClipDuration(rawDuration, edits, opts.fps);
     return {
       ...shot, ...edits, durationSec,
+      ...(opts.dialoguePath ? { hasNativeAudio: false } : {}),
       subtitles: shot.subtitles?.map(cue => ({
         ...cue, startSec: Math.max(0, cue.startSec), endSec: Math.min(durationSec, cue.endSec),
       })).filter(cue => cue.endSec > cue.startSec),
@@ -863,12 +900,15 @@ export async function renderMaster(
     ? overlapSec(shots[index - 1].durationSec, shot.durationSec, shots[index - 1], opts.fps) : 0);
   const segPaths: string[] = [];
   const globalCues: SubtitleCue[] = [];
+  const cutTimes: number[] = [];
+  const { lineUnits } = subtitleLayout(opts.width, opts.height);
   let overlayCount = 0;
   let cursor = 0;
 
   for (let i = 0; i < opts.shots.length; i += 1) {
     const shot = shots[i];
     cursor -= overlaps[i];
+    if (i > 0 && overlaps[i] === 0) cutTimes.push(cursor);
     const segPath = join(opts.workDir, `seg_${String(i).padStart(3, '0')}.mov`);
     opts.onProgress?.(Math.round((i / opts.shots.length) * 55), `归一化镜头 ${i + 1}/${opts.shots.length}`);
 
@@ -883,7 +923,7 @@ export async function renderMaster(
         await opts.subtitleRenderer.renderCue({
           width: opts.width,
           height: opts.height,
-          text: wrapCjkLine(cue.text, 18),
+          text: wrapCjkLine(cue.text, lineUnits),
           subtitle: cue.speaker ?? null,
           kind: 'cue',
           outPath: pngPath,
@@ -933,7 +973,7 @@ export async function renderMaster(
 
   // Always write sidecar SRT
   globalCues.sort((a, b) => a.startSec - b.startSec);
-  await writeFileAtomic(opts.srtPath, formatSrt(globalCues));
+  await writeFileAtomic(opts.srtPath, formatSrt(globalCues, cutTimes));
 
   // Concat normalized segments
   const concatPath = join(opts.workDir, 'concat.mov');
@@ -985,11 +1025,19 @@ export async function renderMaster(
   let videoMap = '0:v:0';
   let nextInputIdx = 1;
 
+  // A separate A1 stem runs across cuts. Never mix the baked-in clip soundtrack under it.
+  let dialogueIndex = 0;
+  if (opts.dialoguePath) {
+    dialogueIndex = nextInputIdx++;
+    args.push('-i', opts.dialoguePath);
+  }
+  const stereo = 'aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
+  const stem = `[${dialogueIndex}:a:0]${stereo}` +
+    (opts.dialoguePath ? `,apad,atrim=end_sample=${Math.round(48000 * cursor)},asetpts=PTS-STARTPTS` : '');
   const hasBgm = Boolean(opts.bgmPath && (opts.bgmVolume ?? 0.25) > 0);
   const hasSfx = Boolean(opts.sfxPath && (opts.sfxVolume ?? 0.8) > 0);
   if (hasBgm || hasSfx) {
-    const stereo = 'aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo';
-    filterParts.push(`[0:a]${stereo}${hasBgm ? ',asplit=2[vo][side]' : '[vo]'}`);
+    filterParts.push(`${stem}${hasBgm ? ',asplit=2[vo][side]' : '[vo]'}`);
     if (hasBgm) {
       const idx = nextInputIdx++;
       args.push('-stream_loop', '-1', '-i', opts.bgmPath!);
@@ -1011,12 +1059,13 @@ export async function renderMaster(
     audioMap = '[aout]';
   } else {
     // Skip normalization on digital silence to avoid non-finite AAC samples.
-    const maxDb = await detectMaxVolumeDb(ffmpegPath, concatPath);
+    const maxDb = await detectMaxVolumeDb(ffmpegPath, opts.dialoguePath ?? concatPath);
     if (maxDb !== null && maxDb > -70) {
-      filterParts.push(`[0:a]aresample=48000:async=1:first_pts=0,loudnorm=I=${lufs}:TP=-1.5:LRA=11,aresample=48000:async=1[aout]`);
+      filterParts.push(`${stem},loudnorm=I=${lufs}:TP=-1.5:LRA=11,aresample=48000:async=1[aout]`);
       audioMap = '[aout]';
     } else {
-      audioMap = '0:a:0';
+      if (opts.dialoguePath) filterParts.push(`${stem}[aout]`);
+      audioMap = opts.dialoguePath ? '[aout]' : '0:a:0';
     }
   }
 

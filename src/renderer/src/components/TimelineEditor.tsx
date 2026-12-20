@@ -156,6 +156,7 @@ export function TimelineEditor({
   onNotify: (msg: string) => void;
 }) {
   const seriesId = detail.series.id;
+  const dialogue = canvas.dialoguePath;
 
   const spans = useMemo(() => timelineSpans(episode, canvas), [canvas, episode.storyboardOrder, episode.master.fps]);
   const exportsForCanvas = useMemo(() => episode.exports.filter(
@@ -275,7 +276,7 @@ export function TimelineEditor({
           <PlaybackLayer src={createMediaUrl(seriesId, span.videoRel)} video
             time={span.edits.trimStartSec + offset * span.edits.speed}
             rate={span.edits.speed} playing={playing && !waiting}
-            volume={span.node.video?.nativeAudio === false ? 0 : gain} />
+            volume={dialogue || span.node.video?.nativeAudio === false ? 0 : gain} />
         ) : span.posterRel ? (
           <img src={createMediaUrl(seriesId, span.posterRel)} alt={span.node.title}
             className="h-full w-full object-contain" />
@@ -292,7 +293,7 @@ export function TimelineEditor({
   const activeCue: SubtitleCue | null = useMemo(() => {
     if (!activeSpan) return null;
     return (
-      activeSpan.node.shotMeta?.subtitles.find((c) => localSec >= c.startSec && localSec <= c.endSec) ??
+      activeSpan.node.shotMeta?.subtitles.find((c) => localSec >= c.startSec && localSec < c.endSec) ??
       null
     );
   }, [activeSpan, localSec]);
@@ -618,10 +619,18 @@ export function TimelineEditor({
     [seriesId, episode.id, onEpisodeUpdated, onNotify],
   );
 
-  const pickAudioTrack = async (kind: 'bgm' | 'sfx') => {
+  const setDialogue = async (path: string | null) => {
+    setPlaying(false);
+    const res = await mutate([{ type: 'setDialogueTrack', path }]);
+    if (!res) return;
+    setPreviewMode('live');
+    onNotify(path ? '本画布将使用连续对白，已静音各镜原声' : '已恢复各镜头的原声设置');
+  };
+
+  const pickAudioTrack = async (kind: 'bgm' | 'sfx' | 'dialogue') => {
     try {
       const file = await window.videoflow.openFile({
-        title: kind === 'bgm' ? '选择背景音乐' : '选择音效文件',
+        title: kind === 'dialogue' ? '选择从零秒开始的连续对白' : kind === 'bgm' ? '选择背景音乐' : '选择音效文件',
         filters: [{ name: '音频', extensions: ['mp3', 'wav', 'm4a', 'aac', 'flac'] }],
       });
       if (!file) return;
@@ -631,7 +640,15 @@ export function TimelineEditor({
         target: 'episode_audio',
         episodeId: episode.id,
       });
-      if (kind === 'bgm') {
+      if (kind === 'dialogue') {
+        const media = await window.videoflow.probeMedia(seriesId, imported.assetPath);
+        if (!media.hasAudio || !media.durationSec) throw Error('音频无法读取，请选择有声音的对白文件');
+        if (Math.abs(media.durationSec - totalDurSec) > 1 / episode.master.fps) {
+          const change = media.durationSec < totalDurSec ? '尾部会补静音' : '超出部分会截去';
+          if (!window.confirm(`对白 ${media.durationSec.toFixed(2)} 秒，画面 ${totalDurSec.toFixed(2)} 秒。\n${change}，继续使用吗？`)) return;
+        }
+        await setDialogue(imported.assetPath);
+      } else if (kind === 'bgm') {
         await persistMasterPatch({ bgmPath: imported.assetPath, bgmVolume }, '已挂载背景音乐');
       } else {
         await persistMasterPatch({ sfxPath: imported.assetPath, sfxVolume }, '已挂载音效轨');
@@ -718,6 +735,8 @@ export function TimelineEditor({
       )}
       {previewMode === 'live' && (
         <>
+          {dialogue && <PlaybackLayer key={dialogue} src={createMediaUrl(seriesId, dialogue)}
+            time={playheadSec} volume={1} playing={playing} />}
           {episode.master.bgmPath && <PlaybackLayer src={createMediaUrl(seriesId, episode.master.bgmPath)}
             time={playheadSec} volume={bgmVolume} playing={playing} loop />}
           {episode.master.sfxPath && <PlaybackLayer src={createMediaUrl(seriesId, episode.master.sfxPath)}
@@ -984,6 +1003,28 @@ export function TimelineEditor({
                       </div>
                     </div>
                   </div>
+
+                  <section className="space-y-2 text-[11px]" aria-label="对白来源">
+                    <div className="flex items-center justify-between gap-2">
+                      <b className="font-medium">A1 · {dialogue ? '连续对白' : '镜头原声'}</b>
+                      <button type="button" className="vf-btn-outline px-2 py-1"
+                        disabled={busyExport !== null} onClick={() => void pickAudioTrack('dialogue')}>
+                        {dialogue ? '更换对白' : '替换对白'}
+                      </button>
+                    </div>
+                    {dialogue ? (
+                      <>
+                        <p className="truncate font-mono" title={dialogue}>{dialogue.split('/').pop()}</p>
+                        <p className="text-[var(--ink-secondary)]">从零秒连续播放，各镜原声已静音。改动剪辑后请复核同步。</p>
+                        <button type="button" disabled={busyExport !== null}
+                          className="vf-btn-ghost px-2 py-1" onClick={() => void setDialogue(null)}>
+                          恢复镜头原声
+                        </button>
+                      </>
+                    ) : (
+                      <p className="text-[var(--ink-secondary)]">若原片已混入杂音或配乐，可用一条纯对白替换本画布的镜头原声。</p>
+                    )}
+                  </section>
 
                   <div className="space-y-3">
                     <div>
@@ -1272,7 +1313,8 @@ export function TimelineEditor({
                       <label className="flex cursor-pointer items-center gap-2" style={{ color: 'var(--ink-secondary)' }}>
                         <input
                           type="checkbox"
-                          checked={selectedSpan.node.video.nativeAudio}
+                          disabled={!!dialogue}
+                          checked={!dialogue && selectedSpan.node.video.nativeAudio}
                           onChange={(e) =>
                             void mutate([
                               {
@@ -1283,7 +1325,7 @@ export function TimelineEditor({
                             ])
                           }
                         />
-                        <span>保留原生音轨 (A1 VO)</span>
+                        <span>{dialogue ? '已由连续对白替换' : '保留原生音轨 (A1 VO)'}</span>
                       </label>
                       <button
                         type="button"
@@ -1778,7 +1820,14 @@ export function TimelineEditor({
 
               {/* A1 VO Track (Native / Dialogue Audio) */}
               <div className="relative h-9 shrink-0" style={{ borderBottom: '1px solid var(--line-shell)' }}>
-                {spans.map((span) => {
+                {dialogue ? (
+                  <button type="button" onClick={() => void pickAudioTrack('dialogue')}
+                    className="absolute bottom-1.5 left-px top-1.5 truncate rounded-md px-2 text-left text-[10px]"
+                    disabled={busyExport !== null} title="更换连续对白"
+                    style={{ width: Math.max(6, totalDurSec * pxPerSec - 2), background: 'var(--ok-soft)', color: 'var(--ok)' }}>
+                    连续对白 · {dialogue.split('/').pop()}
+                  </button>
+                ) : spans.map((span) => {
                   const enabled = span.node.video?.nativeAudio ?? true;
                   return (
                     <button

@@ -260,7 +260,10 @@ export function buildCanvasRestoreOps(
     }
   }
 
-  // 5. Document-level consistency lock
+  // 5. Document-level audio and consistency lock
+  if (current.dialoguePath !== target.dialoguePath) {
+    ops.push({ type: 'setDialogueTrack', path: target.dialoguePath ?? null });
+  }
   if (!stableEqual(current.consistencyLock ?? null, target.consistencyLock ?? null)) {
     ops.push({
       type: 'setConsistencyLock',

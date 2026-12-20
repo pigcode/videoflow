@@ -128,6 +128,7 @@ export function reviewKey(
     v?.lastFrame,
     v?.motion?.path,
     v?.motion?.audioPath,
+    v?.motion?.actionGuide?.path,
     ...(v?.refImages ?? []),
     ...(v?.refAudios ?? []),
     ...cast.refs.flatMap((r) => [r.image, r.voice]),
@@ -218,6 +219,18 @@ function restrictions(n: CanvasNode, plan: BlockingPlan, canvas: CanvasDocument,
   if (plan.control) {
     const ctl = plan.control,
       motion = n.video?.motion;
+    const action = motion?.actionGuide;
+    if (action) {
+      if (action.frame <= ctl.first || action.frame >= ctl.last)
+        errors.push('动作完成帧不在本镜主定帧之后的保留区间');
+      const digest = frameDigest(root, action.path);
+      if (
+        !digest ||
+        digest === frameDigest(root, plan.snapshotPath) ||
+        digest === frameDigest(root, plan.keyframePath)
+      )
+        errors.push('动作完成帧缺失或与主定帧、白模重复');
+    }
     if (
       !motion ||
       !n.video ||

@@ -394,6 +394,8 @@ export interface CanvasDocument {
   episodeId: string;
   revision: string;
   storyboardOrder?: string[];
+  /** A continuous dialogue stem starts at time zero and replaces clip audio on this canvas only. */
+  dialoguePath?: string;
   consistencyLock?: ConsistencyLock | null;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -501,6 +503,7 @@ export type CanvasMutationOp =
   | { type: 'addEdge'; edge: Omit<CanvasEdge, 'id'> & { id?: string }; atIndex?: number }
   | { type: 'deleteEdge'; edgeId: string }
   | { type: 'reorderStoryboard'; nodeIds: string[] }
+  | { type: 'setDialogueTrack'; path: string | null }
   | { type: 'setConsistencyLock'; nodeId?: string | null; lock: ConsistencyLock | null }
   | { type: 'selectTake'; nodeId: string; takeId: string; approve?: boolean }
   | { type: 'updateTakeTags'; nodeId: string; takeId: string; tags: TakeTag[] }
@@ -1081,6 +1084,7 @@ export const CanvasDocumentSchema = z
     episodeId: z.string().min(1),
     revision: z.string().min(1),
     storyboardOrder: z.array(z.string()).optional(),
+    dialoguePath: z.string().min(1).max(512).optional(),
     nodes: z.array(CanvasNodeSchema),
     edges: z.array(
       z.object({

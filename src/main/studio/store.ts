@@ -86,6 +86,7 @@ function nodeReferencesAsset(node: CanvasNode, normalizedTarget: string): boolea
     matches(node.stage3d?.snapshotPath) ||
     matches(node.video?.motion?.path) ||
     matches(node.video?.motion?.audioPath) ||
+    matches(node.video?.motion?.actionGuide?.path) ||
     matches(node.shotMeta?.blocking?.keyframePath) ||
     matches(node.shotMeta?.blocking?.snapshotPath)
   )
@@ -98,7 +99,13 @@ function nodeReferencesAsset(node: CanvasNode, normalizedTarget: string): boolea
   }
   if (Array.isArray(node.takes)) {
     for (const take of node.takes) {
-      if (matches(take.inputs?.motion?.path) || matches(take.inputs?.motion?.audioPath) || matches(take.repair?.sourcePath)) return true;
+      if (
+        matches(take.inputs?.motion?.actionGuide?.path) ||
+        matches(take.inputs?.motion?.path) ||
+        matches(take.inputs?.motion?.audioPath) ||
+        matches(take.repair?.sourcePath)
+      )
+        return true;
       if (take.inputs?.refImages.some(matches) || take.inputs?.refAudios.some(matches)) return true;
       if (Array.isArray(take.outputAssets) && take.outputAssets.some(matches)) {
         return true;
@@ -209,6 +216,7 @@ export function computeCanvasRevision(doc: CanvasDocument): string {
     seriesId: doc.seriesId,
     episodeId: doc.episodeId,
     consistencyLock: doc.consistencyLock ?? null,
+    ...(doc.dialoguePath ? { dialoguePath: doc.dialoguePath } : {}),
     ...(doc.storyboardOrder ? { storyboardOrder: doc.storyboardOrder } : {}),
     nodes: canonicalNodes,
     edges: doc.edges,
@@ -2049,6 +2057,20 @@ export class StudioStore {
             order = nextOrder;
             break;
           }
+          case 'setDialogueTrack': {
+            if (op.path === null) {
+              delete canvas.dialoguePath;
+              break;
+            }
+            if (typeof op.path !== 'string' || op.path.length > 512 ||
+                !/\.(?:wav|mp3|aac|flac|m4a|ogg)$/i.test(op.path)) {
+              throw new Error('请选择已导入的对白音频');
+            }
+            const file = resolveAssetAbsPath(root, op.path);
+            if (!existsSync(file)) throw new Error('对白文件缺失，请重新导入');
+            canvas.dialoguePath = normalizeRelAssetPath(op.path);
+            break;
+          }
           case 'setConsistencyLock': {
             if (op.nodeId) {
               const node = canvas.nodes.find((n) => n.id === op.nodeId);
@@ -2429,6 +2451,7 @@ export class StudioStore {
         }
         collectRef(episode.master.bgmPath);
         collectRef(episode.master.sfxPath);
+        for (const canvas of canvases) collectRef(canvas.dialoguePath);
         for (const node of nodes) {
           collectRef(node.outputPath);
           collectRef(node.stage3d?.snapshotPath);
@@ -2436,6 +2459,7 @@ export class StudioStore {
           collectRef(node.shotMeta?.blocking?.keyframePath);
           collectRef(node.video?.motion?.path);
           collectRef(node.video?.motion?.audioPath);
+          collectRef(node.video?.motion?.actionGuide?.path);
           collectRef(node.plugin?.scriptPath);
           node.video?.refImages.forEach(collectRef);
           node.video?.refAudios.forEach(collectRef);
@@ -2445,6 +2469,7 @@ export class StudioStore {
             take.outputAssets.forEach(collectRef);
             collectRef(take.inputs?.motion?.path);
             collectRef(take.inputs?.motion?.audioPath);
+            collectRef(take.inputs?.motion?.actionGuide?.path);
             collectRef(take.repair?.sourcePath);
             take.inputs?.refImages.forEach(collectRef);
             take.inputs?.refAudios.forEach(collectRef);
@@ -2497,6 +2522,7 @@ export class StudioStore {
         const toEntitiesDoc = await this.readEntitiesDoc(toRoot);
         const validToEntityIds = new Set(toEntitiesDoc.entities.map((e) => e.id));
         for (const canvas of canvases) {
+          if (canvas.dialoguePath) canvas.dialoguePath = mapPath(canvas.dialoguePath) ?? canvas.dialoguePath;
           if (canvas.consistencyLock) {
             canvas.consistencyLock.entityIds = canvas.consistencyLock.entityIds.filter(id => validToEntityIds.has(id));
           }
@@ -2511,6 +2537,9 @@ export class StudioStore {
             staging.snapshotPath = mapPath(staging.snapshotPath) ?? staging.snapshotPath;
             if (staging.keyframePath) staging.keyframePath = mapPath(staging.keyframePath);
           }
+          if (node.video?.motion?.actionGuide)
+            node.video.motion.actionGuide.path =
+              mapPath(node.video.motion.actionGuide.path) ?? node.video.motion.actionGuide.path;
           if(node.video?.motion?.audioPath)node.video.motion.audioPath=mapPath(node.video.motion.audioPath)??node.video.motion.audioPath;
           if (node.video?.motion)
             node.video.motion.path = mapPath(node.video.motion.path) ?? node.video.motion.path;
@@ -2527,6 +2556,9 @@ export class StudioStore {
             if (take.repair)
               take.repair.sourcePath = mapPath(take.repair.sourcePath) ?? take.repair.sourcePath;
             if (take.inputs) {
+              if (take.inputs.motion?.actionGuide)
+                take.inputs.motion.actionGuide.path =
+                  mapPath(take.inputs.motion.actionGuide.path) ?? take.inputs.motion.actionGuide.path;
               if (take.inputs.motion?.audioPath)take.inputs.motion.audioPath=mapPath(take.inputs.motion.audioPath)??take.inputs.motion.audioPath;
               if (take.inputs.motion)
                 take.inputs.motion.path = mapPath(take.inputs.motion.path) ?? take.inputs.motion.path;
@@ -2853,6 +2885,15 @@ export class StudioStore {
           canvas = await readJsonFile<CanvasDocument>(canvasPath);
         } catch {
           continue;
+        }
+        if (canvas.dialoguePath && normalizeRelAssetPath(canvas.dialoguePath) === target) {
+          usages.push({
+            episodeId: episode.id,
+            episodeTitle: episode.title,
+            canvasId: canvasSummary.id,
+            nodeId: '',
+            nodeTitle: canvasSummary.title + ' · A1 连续对白',
+          });
         }
         for (const node of canvas.nodes) {
           const lock = node.consistencyLock ?? canvas.consistencyLock ?? series.consistencyLock;

@@ -149,8 +149,16 @@ export async function exportBatchPackage(
       audios.push(await stageInput(rel));
     }
 
-    const guide = v.motion ? { ...v.motion, path: await stageInput(v.motion.path),
-      ...(v.motion.audioPath?{audioPath:await stageInput(v.motion.audioPath)}:{}) } : null;
+    const guide = v.motion
+      ? {
+          ...v.motion,
+          path: await stageInput(v.motion.path),
+          ...(v.motion.actionGuide
+            ? { actionGuide: { ...v.motion.actionGuide, path: await stageInput(v.motion.actionGuide.path) } }
+            : {}),
+          ...(v.motion.audioPath ? { audioPath: await stageInput(v.motion.audioPath) } : {}),
+        }
+      : null;
     const inputs = {
       ...(resolved.anchorIndex !== undefined ? { anchorIndex: resolved.anchorIndex } : {}),
       ...(v.motion ? { motion: v.motion } : {}),
@@ -207,7 +215,15 @@ export async function exportBatchPackage(
       prompt: resolved.effectivePrompt,
       images,
       audios,
-      ...(guide ? { controls: [guide.path,...(guide.audioPath?[guide.audioPath]:[])] } : {}),
+      ...(guide
+        ? {
+            controls: [
+              guide.path,
+              ...(guide.audioPath ? [guide.audioPath] : []),
+              ...(guide.actionGuide ? [guide.actionGuide.path] : []),
+            ],
+          }
+        : {}),
       ...(resolved.anchorIndex !== undefined ? { anchorIndex: resolved.anchorIndex } : {}),
       steps,
       lora,

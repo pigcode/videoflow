@@ -12,6 +12,7 @@ import {
 } from '../src/main/studio/templates';
 import {
   StudioStore,
+  computeCanvasRevision,
   getDynamicInputPorts,
   isConnectionAllowed,
 } from '../src/main/studio/store';
@@ -850,11 +851,24 @@ it('跨系列移动同步每张画布、共享素材冲突、片场快照与音�
     writeFileSync(join(d.index.rootPath, sfx), d.series.name);
   }
   await store.updateEpisodeMaster(sid, eid, { sfxPath: sfx });
+  const setDialogue = (path: string | null, revision = canvas.revision) =>
+    store.mutateCanvas(sid, eid, revision, [{ type: 'setDialogueTrack', path }], canvas.id);
+  await expect(setDialogue('../outside.wav')).rejects.toThrow('相对路径');
+  await expect(setDialogue(scene)).rejects.toThrow('音频');
+  const active = (await setDialogue(sfx)).canvas;
+  expect(active.revision).not.toBe(canvas.revision);
+  expect((await store.getCanvas(sid, eid)).dialoguePath).toBeUndefined();
+  expect((await store.findAssetUsages(sid, sfx))[0]?.canvasId).toBe(canvas.id);
+  const cleared = (await setDialogue(null, active.revision)).canvas;
+  expect(cleared.dialoguePath).toBeUndefined();
+  expect(cleared.revision).toBe(computeCanvasRevision({ ...active, dialoguePath: undefined }));
+  expect(cleared.revision).not.toBe(active.revision);
   await store.mutateCanvas(
     sid,
     eid,
-    canvas.revision,
+    cleared.revision,
     [
+      { type: 'setDialogueTrack', path: sfx },
       {
         type: 'addNode',
         node: { kind: 'Stage3D', title: '机位', stage3d: { sceneId: 'scene', snapshotPath: scene } },
@@ -867,6 +881,7 @@ it('跨系列移动同步每张画布、共享素材冲突、片场快照与音�
   const moved = await store.getCanvas(dest.series.id, eid, canvas.id);
   expect(moved.seriesId).toBe(dest.series.id);
   expect(result.copiedLibraryFiles).toBe(2);
+  expect(moved.dialoguePath).toBe(result.episode.master.sfxPath);
   for (const path of [moved.nodes[0].stage3d?.snapshotPath, result.episode.master.sfxPath]) {
     expect(readFileSync(join(dest.index.rootPath, path!), 'utf8')).toBe('起点');
   }

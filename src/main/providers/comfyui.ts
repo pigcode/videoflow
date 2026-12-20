@@ -287,6 +287,28 @@ export function buildMinimaxH3Ref2vaWorkflow(params: {
     };
     wf['9'].inputs.conditioning = ['110', 0];
   }
+  const action = params.motion?.actionGuide;
+  if (action) {
+    if (
+      params.anchorIndex === undefined ||
+      !Number.isInteger(action.frame) ||
+      action.frame <= offset ||
+      action.frame >= length
+    )
+      throw new Error('动作完成帧必须在主定帧之后，且在本镜时长内');
+    wf['114'] = { class_type: 'LoadImage', inputs: { image: action.path } };
+    wf['115'] = {
+      class_type: 'MiniMaxH3AddGuide',
+      inputs: {
+        positive: wf['9'].inputs.conditioning,
+        latent: ['8', 1],
+        image: ['114', 0],
+        vae: ['4', 0],
+        frame_idx: action.frame,
+      },
+    };
+    wf['9'].inputs.conditioning = ['115', 0];
+  }
   if(params.motion?.audioPath){
     wf['111']={class_type:'LoadAudio',inputs:{audio:params.motion.audioPath}};
     wf['112']={class_type:'MiniMaxH3AddGuide',inputs:{
@@ -703,8 +725,22 @@ export class ComfyUiProvider implements MediaProvider {
             throw new Error(`ComfyUI 未找到 models/${dir}/${file}`);
         }),
       );
-      motion = { ...req.motion, path: await upload(req.motion.path),
-        ...(req.motion.audioPath?{audioPath:await upload(req.motion.audioPath)}:{}) };
+      const action = req.motion.actionGuide;
+      if (
+        action &&
+        (req.anchorIndex === undefined ||
+          req.mode !== 'Ref2va' ||
+          !Number.isInteger(action.frame) ||
+          action.frame <= (req.motion.anchorFrame ?? 0) ||
+          action.frame >= length)
+      )
+        throw new Error('请核对主定帧与动作完成帧');
+      motion = {
+        ...req.motion,
+        path: await upload(req.motion.path),
+        ...(action ? { actionGuide: { ...action, path: await upload(action.path) } } : {}),
+        ...(req.motion.audioPath ? { audioPath: await upload(req.motion.audioPath) } : {}),
+      };
     }
     const uploadedImages: string[] = [];
     for (const imgPath of (req.refImagePaths ?? []).slice(0, 9)) {
@@ -821,7 +857,7 @@ export class ComfyUiProvider implements MediaProvider {
           category: 'tunnel_http',
         };
       }
-        type OutputFile = { filename: string; subfolder?: string; type?: string };
+      type OutputFile = { filename: string; subfolder?: string; type?: string };
       const history = (await hRes.json()) as Record<string, {
           status?: { status_str?: string; completed?: boolean; messages?: unknown[] };
           outputs?: Record<string, Record<string, OutputFile[]>>;
@@ -840,7 +876,10 @@ export class ComfyUiProvider implements MediaProvider {
             const outputs = outNode[key];
             if (!Array.isArray(outputs)) continue;
             for (const file of outputs) {
-              if (!file?.filename || file.type === 'temp') continue;
+              // LoadVideo also reports its input MP4 in the "images" list. A preview
+              // must never become the selected take, even when it precedes SaveVideo.
+              if (typeof file?.filename !== 'string' || !file.filename) continue;
+              if (file.type !== undefined && file.type !== 'output') continue;
               const qs = new URLSearchParams({
                 filename: file.filename,
                 subfolder: file.subfolder ?? '',

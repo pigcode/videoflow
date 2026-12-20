@@ -681,6 +681,18 @@ export function ControlStudio({
                 />
                 原声按帧引导
               </label>
+              {score?.dialogue && prefs.sound && (
+                <div className="space-y-1">
+                  <audio
+                    controls
+                    preload="metadata"
+                    aria-label="试听发送给模型的原声"
+                    className="h-9 w-full"
+                    src={url(d.s, score.dialogue)}
+                  />
+                  <p>这条声音也会进入回片。请先试听纯对白，拟音和配乐可在时间线单独添加。</p>
+                </div>
+              )}
               <p>
                 {width} × {height} · · · {selected.length} 镜<br />
                 保留 {selected.reduce((sum, v) => sum + v.end - v.start, 0)} 帧，模型需生成{' '}
