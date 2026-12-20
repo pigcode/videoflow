@@ -1,3 +1,4 @@
+import type { StoryEntity } from '../studio-types';
 import type { Stage3DActor, Stage3DCamera, Vec3 } from '../staging';
 import type { FloorDraft, Survey, SpaceFixture, Seat, Fixture } from './types';
 import { Vector3, PerspectiveCamera } from 'three';
@@ -89,6 +90,22 @@ export function costume(s: Seat, text = '') {
     badge: /工牌/.test(text) && !/(?:无|不戴|没有|去掉).{0,2}工牌/.test(text),
   };
 }
+type CastAppearance = Pick<StoryEntity, 'id' | 'name' | 'description' | 'faceAnchor' | 'wardrobe'>;
+
+export function characterCostume(seat: Seat, actor?: CastAppearance) {
+  return costume(seat, [actor?.faceAnchor, actor?.wardrobe?.[0], actor?.description].filter(Boolean).join(' '));
+}
+
+/** Apply only a matched character's appearance, keeping every desk and host at its authored position. */
+export function dressSeats(seats: Seat[], cast: CastAppearance[]): Seat[] {
+  return seats.map((seat) => {
+    if (!seat.owner) return seat;
+    const role = cast.find((r) => seat.entityId ? r.id === seat.entityId : r.name === seat.owner);
+    if (!role) return seat;
+    return { ...seat, entityId: role.id, wardrobe: characterCostume(seat, role) };
+  });
+}
+
 export function seatsOf(s: Survey): Seat[] {
   const g = plot(s),
     seats: Seat[] = [];

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import {
   calibrate,
   chairAt,
+  dressSeats,
   deskId,
   dist,
   fixtureActors,
@@ -80,6 +81,26 @@ function floor(): FrozenFloor {
   };
   return { ...draft, id: 'space-a', version: 1, createdAt: 'v1', signature: signature(draft) };
 }
+it('同步角色造型保留原始工位、留空位置和未匹配的手工造型', () => {
+  const original = floor();
+  const before = structuredClone(original);
+  const seats = dressSeats(original.seats, [
+    {id:'lead',name:'林可',faceAnchor:'短发，细金属无框眼镜',wardrobe:['军绿衬衫，戴工牌'],description:''},
+    {id:'visitor',name:'陆河',faceAnchor:'齐肩短发，不戴眼镜',wardrobe:['深蓝圆领衫'],description:''},
+  ]);
+  expect(seats.map(chairAt)).toEqual(original.seats.map(chairAt));
+  expect(seats.find(s=>s.owner==='林可')?.wardrobe).toEqual({
+    hair:'short',cloth:'#526047',glasses:true,badge:true,
+  });
+  expect(seats.find(s=>s.owner==='陆河')?.wardrobe).toMatchObject({
+    hair:'long',cloth:'#223a58',glasses:false,
+  });
+  for(const [index,seat] of seats.entries()) {
+    if (!['林可','陆河'].includes(seat.owner)) expect(seat).toEqual(before.seats[index]);
+  }
+  expect(original).toEqual(before);
+});
+
 const visit: Visit = {
   from: 'D01',
   to: 'W02',

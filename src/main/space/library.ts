@@ -27,7 +27,7 @@ import {
   visitSchema,
 } from '@shared/space/types';
 import { surveyPrompt, visitPrompt } from '@shared/space/prompts';
-import { seatsOf, validateFloor, costume, fixtureActors, roleId, chairAt } from '@shared/space/floor';
+import { seatsOf, validateFloor, characterCostume, fixtureActors, roleId, chairAt } from '@shared/space/floor';
 import { auditWalk, stageForFloor, spaceTake } from '@shared/space/take';
 import type { Stage3DScene } from '@shared/staging';
 import { validatePerformance } from '@shared/acting/score';
@@ -205,7 +205,7 @@ export class SpaceLibrary {
         const entity=findCharacter(roles,s.owner);
         if(entity)s.owner=entity.name;
         s.entityId=entity?.id;
-        s.wardrobe=costume(s,[entity?.faceAnchor,entity?.wardrobe?.[0],entity?.description].filter(Boolean).join(' '));
+        s.wardrobe = characterCostume(s, entity);
       }
     return floorSchema.parse({ survey, seats, photos: q.photos, agent, model, description: q.description });
   }
@@ -222,7 +222,7 @@ export class SpaceLibrary {
       if(actor)a.owner=actor.name;
       a.entityId = actor?.id;
       if (a.owner && !a.wardrobe)
-        a.wardrobe = costume(a, [actor?.faceAnchor, actor?.wardrobe?.[0], actor?.description].filter(Boolean).join(' '));
+        a.wardrobe = characterCostume(a, actor);
     }
     const checked=validateFloor(draft);
     if(checked.length)throw Error(checked.join('，'));

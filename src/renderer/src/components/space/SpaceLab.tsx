@@ -35,7 +35,7 @@ import {
   seatLabel,
 } from '@shared/space/types';
 import { surveySchema } from '@shared/space/types';
-import { calibrate, costume, photoGround, roundM, seatsOf, validateFloor } from '@shared/space/floor';
+import { calibrate, costume, dressSeats, photoGround, roundM, seatsOf, validateFloor } from '@shared/space/floor';
 import { AgentPicker } from '../director/AgentPicker';
 import { DirectorInteraction } from '../DirectorInteraction';
 import type { InteractionRequestEnvelope } from '@pigcode/agent-native';
@@ -81,7 +81,8 @@ export function SpaceLab({
 }: Props) {
   const api = window.videoflow,
     img = o.mode === 'image';
-  const roles = characters.filter((a) => identityMode(a) !== 'voice').map((a) => a.name);
+  const visibleCast = characters.filter((a) => identityMode(a) !== 'voice');
+  const roles = visibleCast.map((a) => a.name);
   const scripts = nodes.filter((a) => a.kind === 'Script' || a.kind === 'Text'),
     chosenScript = scripts.find((a) => a.id === o.scriptId);
   const sources = nodes.filter(
@@ -215,7 +216,8 @@ export function SpaceLab({
     describe(f.description);
     show(f);
     seal(frozen);
-    remember(frozen ? { id: frozen.id, version: frozen.version } : undefined);
+    // Replacing a layout inside an editable copy keeps its parent floor.
+    if (frozen) remember({ id: frozen.id, version: frozen.version });
     const active = f.seats.filter((a) => a.owner);
     const first = namedSeats(script, active);
     const a = first[0] ?? active.find((a) => a.side === 'inside') ?? active[0];
@@ -313,10 +315,10 @@ export function SpaceLab({
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [close]);
-  function reset() {
+  function reset(newSpace = false) {
     show(undefined);
     seal(undefined);
-    remember(undefined);
+    if (newSpace) remember(undefined);
     mark([]);
     mode(undefined);
     tab('photo');
@@ -344,12 +346,10 @@ export function SpaceLab({
       const result = surveySchema.safeParse(JSON.parse(await file.text()));
       if (!result.success) throw Error('平面参数有误 · ' + result.error.issues[0].path.join('.'));
       const survey = result.data;
-      const source = { photos, description: description.trim() || survey.title, agent: '本地平面参数',
-        model: '手动标定', seats: seatsOf(survey).map(seat => {
-          const actor = characters.find(r => identityMode(r) !== 'voice' && r.name === seat.owner);
-          return actor ? { ...seat, entityId: actor.id,
-            wardrobe: costume(seat, [actor.faceAnchor, actor.wardrobe?.[0], actor.description].filter(Boolean).join(' ')) } : seat;
-        }), survey };
+      const source = {
+        photos, description: description.trim() || survey.title, agent: '本地平面参数', model: '手动标定',
+        seats: dressSeats(seatsOf(survey), visibleCast), survey,
+      };
       const problems = validateFloor(source);
       if (problems.length) throw Error(problems.join('，'));
       load(source);
@@ -480,7 +480,7 @@ export function SpaceLab({
             <>
               <button
                 onClick={() => {
-                  reset();
+                  reset(true);
                   replace([]);
                   describe('');
                   preview(0);
@@ -1339,6 +1339,18 @@ export function SpaceLab({
                       </details>
                     )}
                   </>
+                )}
+                {visibleCast.length > 0 && (
+                  <button type="button" className="sp-secondary"
+                    title="按共享库更新白模的发型、衣色、眼镜和工牌。保留手动标定的桌椅与工位。"
+                    onClick={() => {
+                      const seats = dressSeats(draft.seats, visibleCast);
+                      const count = seats.filter((item, index) => item !== draft.seats[index]).length;
+                      if (count) show({ ...draft, seats });
+                      tell(count ? '已按共享库更新 ' + count + ' 位角色的白模造型，工位不变。' : '没有找到对应的出镜角色。');
+                    }}>
+                    同步角色造型
+                  </button>
                 )}
                 {bad && <p className="sp-error">{issues.join('，')}</p>}
                 <button className="sp-primary" disabled={bad || !draft.survey.title.trim()} onClick={freeze}>
