@@ -460,6 +460,7 @@ async function buildComfyVideoWorkflow(opts: {
   lastFrameName?: string;
   refImageNames: string[];
   refAudioNames?: string[];
+  steps?: number;
   signal?: AbortSignal;
 }): Promise<Record<string, unknown>> {
   const custom = await loadCustomWorkflowTemplate({
@@ -1088,6 +1089,7 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     lastFrameName,
     refImageNames,
     refAudioNames,
+    steps: Number(parseNotesMap(opts.notes).steps) || undefined,
     signal: opts.signal,
   });
 

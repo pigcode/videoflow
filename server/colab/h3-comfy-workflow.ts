@@ -21,6 +21,7 @@ export interface NativeComfyH3WorkflowOptions {
   lastFrameName?: string;
   refImageNames: string[];
   refAudioNames?: string[];
+  steps?: number;
 }
 
 function readComboOptions(
@@ -35,8 +36,13 @@ function readComboOptions(
   const required = (input as Record<string, unknown>).required;
   if (!required || typeof required !== 'object') return [];
   const spec = (required as Record<string, unknown>)[inputName];
-  if (!Array.isArray(spec) || !Array.isArray(spec[0])) return [];
-  return spec[0].filter((entry): entry is string => typeof entry === 'string');
+  if (!Array.isArray(spec)) return [];
+  if (Array.isArray(spec[0])) return spec[0].filter((entry): entry is string => typeof entry === 'string');
+  if (spec[0] === 'COMBO' && spec[1] && typeof spec[1] === 'object') {
+    const opts = (spec[1] as { options?: unknown }).options;
+    if (Array.isArray(opts)) return opts.filter((entry): entry is string => typeof entry === 'string');
+  }
+  return [];
 }
 
 function pickExactOrMatch(
@@ -135,9 +141,11 @@ export function tryBuildNativeComfyH3Workflow(
   const loraPick = useRef2v
     ? pickExactOrMatch(
         loras,
-        [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step],
+        opts.steps === 4
+          ? [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step]
+          : [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step],
         /minimax.*h3.*ref2v.*turbo/i,
-        DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
+        opts.steps === 4 ? DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step : DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
       )
     : pickExactOrMatch(
         loras,
@@ -193,6 +201,7 @@ export function tryBuildNativeComfyH3Workflow(
   let conditioningRef: [string, number] = ['8', 0];
   if (useRef2v) {
     const refSizeOpts = readComboOptions(objectInfo, 'MiniMaxH3ReferenceToVideo', 'ref_image_size');
+    const targetRefSize = opts.refImageNames.length > 1 ? 'match' : 'max';
     const h3Inputs: Record<string, unknown> = {
       clip: ['3', 0],
       vae: ['4', 0],
@@ -201,7 +210,7 @@ export function tryBuildNativeComfyH3Workflow(
       width,
       height,
       length,
-      ref_image_size: refSizeOpts.length === 0 || refSizeOpts.includes('max') ? 'max' : 'match',
+      ref_image_size: refSizeOpts.length === 0 || refSizeOpts.includes(targetRefSize) ? targetRefSize : 'match',
     };
     const refs = opts.refImageNames.slice(0, 9);
     let refIdx = 0;

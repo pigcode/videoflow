@@ -629,7 +629,7 @@ describe('Google Colab GPU compute integration', () => {
     assert.equal(h3.class_type, 'MiniMaxH3ReferenceToVideo');
     assert.equal(h3.inputs.width, 768);
     assert.equal(h3.inputs.height, 1344);
-    assert.equal(h3.inputs.ref_image_size, 'max');
+    assert.equal(h3.inputs.ref_image_size, 'match');
     assert.ok(h3.inputs['ref_images.ref_image_0']);
     assert.ok(h3.inputs['ref_images.ref_image_1']);
     assert.ok(h3.inputs['ref_images.ref_image_2']);
