@@ -115,7 +115,7 @@ import type {
   ModelModality,
   Stage3DState,
 } from '@shared/types';
-import { buildLocalCodingAgentModelsForModality } from '@shared/local-agent-models';
+import { buildLocalCodingAgentModelsForModality, isAnyLocalCodingAgentModel } from '@shared/local-agent-models';
 import { api } from '@/api/client';
 import { modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
@@ -1246,7 +1246,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
     const list = (modelTab === 'text' ? textModels : models).filter((m) => {
-      if (m.modality !== modelTab) return false;
+      if (m.modality !== modelTab || isAnyLocalCodingAgentModel(m.id, m.providerId)) return false;
       if (strictVideoMode && m.modality === 'video' && !modelSupportsMode(m, 'video', strictVideoMode)) return false;
       return !q || matchesDockSearch(m, q);
     });

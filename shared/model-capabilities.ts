@@ -1025,26 +1025,16 @@ const SPECIALIZED_MEDIA_MODES = new Set([
 type ProviderSelectionInfo = Pick<ProviderConfig, 'kind' | 'enabled' | 'hasApiKey'> &
   Partial<Pick<ProviderConfig, 'id' | 'apiKey' | 'baseUrl'>>;
 
-function hasCredentialedNonAtlasProvider(
-  model: ModelDescriptor,
-  providers: ProviderSelectionInfo[],
-): boolean {
-  if (model.providerKind === 'opendesign-account' || model.providerKind === 'atlascloud') {
-    return false;
-  }
+function hasCredentialedNonAtlasProvider(model: ModelDescriptor, providers: ProviderSelectionInfo[]): boolean {
+  if (model.providerKind === 'opendesign-account' || model.providerKind === 'atlascloud') return false;
+  if (model.providerKind === 'local-agent') return isModelAvailable(model);
   return providers.some((p) => {
     if (!p.enabled) return false;
-    const matchesProvider = p.id ? p.id === model.providerId : p.kind === model.providerKind;
-    if (!matchesProvider) return false;
+    if (!(p.id ? p.id === model.providerId : p.kind === model.providerKind)) return false;
     if (p.kind === 'local-video') return true;
-    if (p.kind === 'fal' || p.kind === 'wavespeed') {
-      return Boolean(p.hasApiKey || p.apiKey?.trim());
-    }
-    if (p.kind === 'openai-compatible') {
-      if (!p.baseUrl?.trim()) return false;
-      return !(p.id && KEY_REQUIRED_PRESETS.has(p.id)) || Boolean(p.hasApiKey || p.apiKey?.trim());
-    }
-    return false;
+    if (p.kind === 'fal' || p.kind === 'wavespeed') return Boolean(p.hasApiKey || p.apiKey?.trim());
+    return p.kind === 'openai-compatible' && Boolean(p.baseUrl?.trim()) &&
+      (!(p.id && KEY_REQUIRED_PRESETS.has(p.id)) || Boolean(p.hasApiKey || p.apiKey?.trim()));
   });
 }
 
@@ -1084,6 +1074,8 @@ export function selectMediaModel(
   const isSpecialized = SPECIALIZED_MEDIA_MODES.has(normalizedMode);
 
   if (signedIn && !atlasHasKey) {
+    const preferredOther = preferred ? availablePool.find((m) => m.id === preferred && hasCredentialedNonAtlasProvider(m, providers) && (!normalizedMode || modelMatchesMediaMode(m, modality, normalizedMode))) : undefined;
+    if (preferredOther) return preferredOther;
     const odModels = availablePool.filter((m) => m.providerKind === 'opendesign-account');
     if (odModels.length > 0) {
       const modeMatches = normalizedMode

@@ -4,11 +4,13 @@ import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentApproval, AgentMessagePhase } from '../../shared/agent-types.ts';
+import type { ModelDescriptor } from '../../shared/types.ts';
 import {
   buildLocalCodingAgentImageModelId,
   isLocalCodingAgentIdSupportedForNodeImage,
   LOCAL_CODING_AGENT_PROVIDER_ID,
-  parseLocalCodingAgentImageId,
+  localAgentToImageModelDescriptor,
+  resolveLocalCodingAgentImageTarget,
 } from '../../shared/local-agent-models.ts';
 import {
   AcpBootstrapError,
@@ -20,6 +22,7 @@ import {
 import {
   getBuiltinAgentDef,
   resolveAgentIdAlias,
+  resolveCliBinary,
   resolveDiscoveredAgentBinary,
 } from '../agents/discovery.ts';
 import { loopbackFetch } from '../loopback-fetch.ts';
@@ -583,6 +586,75 @@ export interface LocalAgentImageDispatchInput {
   signal?: AbortSignal;
 }
 
+const LOCAL_IMAGE_AGENT_IDS = ['codex', 'agy', 'gemini'] as const;
+
+export async function isLocalAgentImageBinaryInstalled(agentId: string): Promise<boolean> {
+  const id = resolveAgentIdAlias(agentId);
+  if (!isLocalCodingAgentIdSupportedForNodeImage(id)) return false;
+  if (customBinaryResolverForTests) {
+    return Boolean(await customBinaryResolverForTests(id));
+  }
+  const def = getBuiltinAgentDef(id);
+  if (!def) return false;
+  return Boolean(
+    await resolveCliBinary(def.bin, def.binAliases).catch(() => null), // fail-open: Treat unreadable binary candidates as uninstalled.
+  );
+}
+
+export async function listLocalAgentImageModels(preferredAgentId?: string): Promise<ModelDescriptor[]> {
+  const preferred = preferredAgentId ? resolveAgentIdAlias(preferredAgentId) : undefined;
+  const orderedIds = preferred && LOCAL_IMAGE_AGENT_IDS.includes(preferred as (typeof LOCAL_IMAGE_AGENT_IDS)[number])
+    ? [preferred, ...LOCAL_IMAGE_AGENT_IDS.filter((id) => id !== preferred)]
+    : [...LOCAL_IMAGE_AGENT_IDS];
+  const installedFlags = await Promise.all(orderedIds.map((id) => isLocalAgentImageBinaryInstalled(id)));
+  const out: ModelDescriptor[] = [];
+  for (let i = 0; i < orderedIds.length; i += 1) {
+    if (!installedFlags[i]) continue;
+    const id = orderedIds[i];
+    const def = getBuiltinAgentDef(id);
+    if (!def) continue;
+    out.push(
+      localAgentToImageModelDescriptor({
+        id: def.id,
+        label: def.label,
+        bin: def.bin,
+        description: def.description,
+        installed: true,
+        supportsMcp: def.supportsMcp,
+        models: def.defaultModels,
+      }),
+    );
+  }
+  return out;
+}
+
+export async function resolveDefaultLocalAgentImageBinding(
+  modality: string,
+  rawModel: string,
+  rawProviderId: string,
+  getConfiguredDefaults: () => Promise<{ image?: string } | undefined>,
+): Promise<{ model: string; providerId: string } | undefined> {
+  if (modality !== 'image') return undefined;
+  const explicit = resolveLocalCodingAgentImageTarget(rawModel, rawProviderId);
+  if (explicit) {
+    return {
+      model: buildLocalCodingAgentImageModelId(explicit),
+      providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
+    };
+  }
+  if (!rawModel && !rawProviderId) {
+    const configured = await getConfiguredDefaults();
+    const preferred = resolveLocalCodingAgentImageTarget(configured?.image, undefined);
+    if (preferred && (await isLocalAgentImageBinaryInstalled(preferred))) {
+      return {
+        model: buildLocalCodingAgentImageModelId(preferred),
+        providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
+      };
+    }
+  }
+  return undefined;
+}
+
 export async function tryDispatchLocalAgentImage<T>(
   req: LocalAgentImageDispatchInput,
   defaultImageModel: string | undefined,
@@ -592,7 +664,7 @@ export async function tryDispatchLocalAgentImage<T>(
   const providerPin = req.requiredProviderId ?? req.providerId;
   if (providerPin && providerPin !== LOCAL_CODING_AGENT_PROVIDER_ID) return null;
   const requested = req.model || defaultImageModel;
-  const agentId = parseLocalCodingAgentImageId(requested, providerPin);
+  const agentId = resolveLocalCodingAgentImageTarget(requested, providerPin);
   if (!agentId) return null;
 
   const modelId = buildLocalCodingAgentImageModelId(agentId);

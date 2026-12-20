@@ -22,8 +22,10 @@ import {
   speechVoicePatch,
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
+import { buildLocalCodingAgentImageModelId, LOCAL_CODING_AGENT_PROVIDER_ID, resolveLocalCodingAgentImageTarget } from '../../shared/local-agent-models.ts';
 import { CURATED_MODELS, findCuratedModel, resolveModelAlias } from '../../shared/model-presets.ts';
 import type { CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, ModelModality, NodeType, ProviderConfig } from '../../shared/types.ts';
+import { isLocalAgentImageBinaryInstalled } from '../providers/local-agent-image.ts';
 import { mediaRequest, missingMediaModel, type MediaRequest } from '../providers/media-model.ts';
 import type { ProviderService } from '../providers/store.ts';
 
@@ -94,8 +96,21 @@ export async function loadGraphModels(
     );
   const select = await loadMedia(service, providers, inputs, loadAccountCatalog ? models : undefined);
   const defaults = account ? (await service.getUserSettings()).defaultModels : undefined;
+  const configuredImageDefault = account ? resolveLocalCodingAgentImageTarget((await service.getConfiguredModelDefaults()).image) : undefined;
+  const pinnedLocalImageAgent = configuredImageDefault && (await isLocalAgentImageBinaryInstalled(configuredImageDefault)) ? configuredImageDefault : undefined;
 
   function bind(type: NodeType, data: Partial<CanvasNodeData>, allowAlternative = true, allowUnsupportedExternal = false) {
+    if (type === 'image') {
+      const explicitLocal = resolveLocalCodingAgentImageTarget(data.model, data.providerId);
+      if (explicitLocal) {
+        Object.assign(data, { model: buildLocalCodingAgentImageModelId(explicitLocal), providerId: LOCAL_CODING_AGENT_PROVIDER_ID });
+        return;
+      }
+      if (!data.model?.trim() && !data.providerId && pinnedLocalImageAgent) {
+        Object.assign(data, { model: buildLocalCodingAgentImageModelId(pinnedLocalImageAgent), providerId: LOCAL_CODING_AGENT_PROVIDER_ID });
+        return;
+      }
+    }
     if (type === 'audio' && data.providerId) {
       const provider = providers.find(item => item.id === data.providerId);
       if (provider?.kind === 'openai-compatible' || isArkProvider(data.providerId, '')) {

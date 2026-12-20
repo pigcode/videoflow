@@ -20,6 +20,7 @@ export interface NativeComfyH3WorkflowOptions {
   firstFrameName?: string;
   lastFrameName?: string;
   refImageNames: string[];
+  refAudioNames?: string[];
 }
 
 function readComboOptions(
@@ -53,9 +54,15 @@ function pickExactOrMatch(
   return { name: defaultName, matched: false };
 }
 
-function normalizeH3Dimensions(width: number, height: number, frames: number) {
-  const normW = Math.max(256, Math.ceil(width / 32) * 32);
-  const normH = Math.max(256, Math.ceil(height / 32) * 32);
+function normalizeH3Dimensions(width: number, height: number, frames: number, use768pGrid = false) {
+  const shortSide = Math.min(width, height);
+  let normW = Math.max(256, Math.ceil(width / 32) * 32);
+  let normH = Math.max(256, Math.ceil(height / 32) * 32);
+  if (use768pGrid && shortSide >= 700 && shortSide <= 768) {
+    const scale = 768 / shortSide;
+    normW = Math.max(256, Math.round((width * scale) / 64) * 64);
+    normH = Math.max(256, Math.round((height * scale) / 64) * 64);
+  }
   const safeFrames = Number.isFinite(frames) && frames > 0 ? frames : 124;
   const length = Math.min(3600, Math.max(5, 5 + 17 * Math.ceil((safeFrames - 5) / 17)));
   return { width: normW, height: normH, length, fps: 24 };
@@ -93,8 +100,6 @@ export function tryBuildNativeComfyH3Workflow(
     !hasI2v;
   const useRef2v = hasRef2v && wantsRef2v;
 
-  const { width, height, length, fps } = normalizeH3Dimensions(opts.width, opts.height, opts.frames);
-
   const clipPick = pickExactOrMatch(
     clips,
     [DEFAULT_COMFY_H3_WEIGHTS.clipName],
@@ -113,7 +118,6 @@ export function tryBuildNativeComfyH3Workflow(
     /minimax.*h3.*audio.*vae/i,
     DEFAULT_COMFY_H3_WEIGHTS.audioVae,
   );
-
   const unetPick = useRef2v
     ? pickExactOrMatch(
         unets,
@@ -141,6 +145,13 @@ export function tryBuildNativeComfyH3Workflow(
         /minimax.*h3.*fl2v.*turbo/i,
         DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step,
       );
+
+  const { width, height, length, fps } = normalizeH3Dimensions(
+    opts.width,
+    opts.height,
+    opts.frames,
+    useRef2v && /768p/i.test(loraPick.name),
+  );
 
   const useLora = loraPick.matched && (loras.length > 0 || Boolean(loraPick.name));
   const steps = useLora ? (/4step/i.test(loraPick.name) ? 4 : 8) : 20;
@@ -181,6 +192,7 @@ export function tryBuildNativeComfyH3Workflow(
 
   let conditioningRef: [string, number] = ['8', 0];
   if (useRef2v) {
+    const refSizeOpts = readComboOptions(objectInfo, 'MiniMaxH3ReferenceToVideo', 'ref_image_size');
     const h3Inputs: Record<string, unknown> = {
       clip: ['3', 0],
       vae: ['4', 0],
@@ -189,7 +201,7 @@ export function tryBuildNativeComfyH3Workflow(
       width,
       height,
       length,
-      ref_image_size: 'match',
+      ref_image_size: refSizeOpts.length === 0 || refSizeOpts.includes('max') ? 'max' : 'match',
     };
     const refs = opts.refImageNames.slice(0, 9);
     let refIdx = 0;
@@ -199,6 +211,9 @@ export function tryBuildNativeComfyH3Workflow(
     let firstFrameRef: [string, number] | undefined;
     if (opts.firstFrameName) {
       firstFrameRef = loadImageNode(opts.firstFrameName);
+      if (refIdx === 0) {
+        h3Inputs[`ref_images.ref_image_${refIdx++}`] = firstFrameRef;
+      }
       if (Object.hasOwn(objectInfo, 'MiniMaxH3AddGuide')) {
         wf['110'] = {
           class_type: 'MiniMaxH3AddGuide',
@@ -211,9 +226,29 @@ export function tryBuildNativeComfyH3Workflow(
           },
         };
         conditioningRef = ['110', 0];
-      } else if (refIdx < 9) {
+      } else if (refIdx < 9 && !refs.includes(opts.firstFrameName)) {
         h3Inputs[`ref_images.ref_image_${refIdx++}`] = firstFrameRef;
       }
+    }
+    const audioFiles =
+      opts.refAudioNames?.length && (Object.keys(objectInfo).length === 0 || Object.hasOwn(objectInfo, 'LoadAudio'))
+        ? opts.refAudioNames.slice(0, 4)
+        : [];
+    let audioIdx = 0;
+    for (const audioFile of audioFiles) {
+      const id = String(nextId++);
+      wf[id] = { class_type: 'LoadAudio', inputs: { audio: audioFile } };
+      h3Inputs[`ref_audios.ref_audio_${audioIdx++}`] = [id, 0];
+    }
+    const anchorTags: string[] = [];
+    if (refIdx > 0 && !/<Picture\s+\d+>/i.test(opts.prompt)) {
+      for (let i = 1; i <= refIdx; i++) anchorTags.push(`<Picture ${i}>`);
+    }
+    if (audioIdx > 0 && !/<Audio\s+\d+>/i.test(opts.prompt)) {
+      for (let i = 1; i <= audioIdx; i++) anchorTags.push(`<Audio ${i}>`);
+    }
+    if (anchorTags.length > 0) {
+      h3Inputs.prompt = `${anchorTags.join(' ')} ${opts.prompt}`;
     }
     wf['8'] = { class_type: 'MiniMaxH3ReferenceToVideo', inputs: h3Inputs };
   } else {

@@ -23,6 +23,9 @@ import {
   setLocalAgentImageRunnerForTests,
 } from '../server/providers/local-agent-image.ts';
 import { ProviderService } from '../server/providers/store.ts';
+import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
+import { selectMediaModel } from '../shared/model-capabilities.ts';
+import { defaultModelChoices } from '../web/src/platform/models.ts';
 import { evaluateCanvasNodeAvailability } from '../web/src/components/canvas/nodeModelAvailability.ts';
 import { isLocalOnlyNode, needsProviderSetupForNode } from '../web/src/utils/providerReadiness.ts';
 
@@ -447,5 +450,137 @@ rl.on('line', (line) => {
     assert.equal(outNode?.data.status, 'completed');
     assert.ok((outNode?.data.outputAssets?.length ?? 0) >= 1);
     assert.equal(outNode?.data.takeHistory?.[0]?.modelId, 'local-agent-image/codex');
+  });
+
+  it('exposes installed codex/agy/gemini image models in catalog, MCP, settings, and bindings', async (t) => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-img-catalog-'));
+    setLocalAgentImageBinaryResolverForTests((agentId) =>
+      agentId === 'codex' || agentId === 'agy' || agentId === 'gemini' ? `/fake/bin/${agentId}` : null,
+    );
+    const serverHandle = await createServer({
+      projectsDir: path.join(tmp, 'projects'),
+      configPath: path.join(tmp, 'config.json'),
+      templatesPath: path.join(tmp, 'templates.json'),
+      enableWatcher: false,
+      writeRuntimeState: false,
+    });
+    const { url } = await serverHandle.listen(0, '127.0.0.1');
+    t.after(async () => {
+      setLocalAgentImageBinaryResolverForTests(null);
+      await serverHandle.close();
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    await serverHandle.providers.updateUserSettings({ defaultAgent: { agentId: 'agy' } });
+
+    const allImageModels = await serverHandle.providers.listModels({ modality: 'image' });
+    const localImgs = allImageModels.filter((m) => m.providerId === LOCAL_CODING_AGENT_PROVIDER_ID);
+    assert.deepEqual(
+      localImgs.map((m) => m.id),
+      ['local-agent-image/agy', 'local-agent-image/codex', 'local-agent-image/gemini'],
+    );
+    assert.ok(localImgs.every((m) => m.available === true && m.modality === 'image' && m.priceUsd === 0));
+
+    const choices = defaultModelChoices(allImageModels);
+    assert.ok(choices.image.some((m) => m.id === 'local-agent-image/agy' && m.available === true));
+
+    const mcpDeps = { projectStore: serverHandle.store, providers: serverHandle.providers, executor: serverHandle.executor };
+    for (const q of ['antigravity', 'codex', 'gemini']) {
+      const mcpRes = await callOpenTvMcpTool('opentv_list_models', { modality: 'image', query: q }, mcpDeps);
+      const models = (mcpRes.structuredContent?.models ?? []) as Array<{ id: string; available: boolean }>;
+      assert.ok(models.some((m) => m.available && m.id.startsWith('local-agent-image/')), `expected ${q} match`);
+    }
+
+    const byProvider = await callOpenTvMcpTool(
+      'opentv_list_models',
+      { providerId: LOCAL_CODING_AGENT_PROVIDER_ID, modality: 'image' },
+      mcpDeps,
+    );
+    assert.deepEqual(
+      ((byProvider.structuredContent?.models ?? []) as Array<{ id: string }>).map((m) => m.id),
+      ['local-agent-image/agy', 'local-agent-image/codex', 'local-agent-image/gemini'],
+    );
+
+    // Save default image model via PATCH /api/settings
+    const patchRes = await fetch(`${url}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ defaultModels: { image: 'local-agent-image/agy' } }),
+    });
+    assert.equal(patchRes.status, 200);
+
+    const rankedRes = await callOpenTvMcpTool('opentv_list_models', { modality: 'image' }, mcpDeps);
+    const rankedModels = (rankedRes.structuredContent?.models ?? []) as Array<{ id: string; isUserDefault?: boolean }>;
+    assert.equal(rankedModels[0]?.id, 'local-agent-image/agy');
+    assert.equal(rankedModels[0]?.isUserDefault, true);
+
+    // Verify selectMediaModel honors explicit local-agent-image/* preference even when signed into OpenDesign
+    const odImage = {
+      id: 'opendesign:nano-banana-3',
+      name: 'Nano Banana 3',
+      displayName: 'Nano Banana 3',
+      providerId: 'opendesign-account',
+      providerKind: 'opendesign-account' as const,
+      modality: 'image' as const,
+      categories: ['TEXT-TO-IMAGE'],
+      supportedModes: ['text-to-image'],
+      costTier: 'standard' as const,
+      available: true,
+    };
+    const picked = selectMediaModel(
+      [odImage, ...localImgs],
+      [{ id: 'opendesign-account', kind: 'opendesign-account', enabled: true, hasApiKey: false }],
+      true,
+      'image',
+      'local-agent-image/agy',
+      'text-to-image',
+    );
+    assert.equal(picked?.id, 'local-agent-image/agy');
+
+    // Verify omitted-model image nodes bind to saved default local-agent-image/agy without blockedNodes
+    const omittedBinding = await serverHandle.providers.resolveNodeModelBinding({ nodeType: 'image', mode: 'text-to-image' });
+    assert.deepEqual(omittedBinding, {
+      model: 'local-agent-image/agy',
+      providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
+    });
+
+    // Verify alias normalization
+    assert.deepEqual(
+      await serverHandle.providers.resolveNodeModelBinding({ nodeType: 'image', model: 'local-agent-image/antigravity' }),
+      { model: 'local-agent-image/agy', providerId: LOCAL_CODING_AGENT_PROVIDER_ID },
+    );
+    assert.deepEqual(
+      await serverHandle.providers.resolveNodeModelBinding({
+        nodeType: 'image',
+        providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
+        model: 'antigravity',
+      }),
+      { model: 'local-agent-image/agy', providerId: LOCAL_CODING_AGENT_PROVIDER_ID },
+    );
+
+    const { project } = await serverHandle.store.createProject({ name: 'Default Local Agent Image' });
+    const batchRes = await callOpenTvMcpTool(
+      'opentv_batch_build_workflow',
+      {
+        projectId: project.id,
+        nodes: [
+          { type: 'image', label: 'Omitted' },
+          { type: 'image', label: 'Alias', model: 'local-agent-image/antigravity' },
+        ],
+      },
+      mcpDeps,
+    );
+    const batch = (batchRes.structuredContent ?? {}) as {
+      addedNodes?: Array<{ data: { model?: string; providerId?: string } }>;
+      blockedNodes?: unknown[];
+    };
+    assert.equal(batch.blockedNodes, undefined);
+    assert.deepEqual(
+      (batch.addedNodes ?? []).map((n) => ({ model: n.data.model, providerId: n.data.providerId })),
+      [
+        { model: 'local-agent-image/agy', providerId: LOCAL_CODING_AGENT_PROVIDER_ID },
+        { model: 'local-agent-image/agy', providerId: LOCAL_CODING_AGENT_PROVIDER_ID },
+      ],
+    );
   });
 });

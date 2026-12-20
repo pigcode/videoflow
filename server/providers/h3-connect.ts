@@ -100,7 +100,7 @@ export async function connectLocalH3Provider(
     baseUrl,
     ...(trimmedApiKey ? { apiKey: trimmedApiKey } : {}),
     defaultVideoModel: 'local/minimax-h3-fl2va',
-    defaultImageModel: isHttpEngine ? 'local/minimax-h3-image' : '',
+    defaultImageModel: isHttpEngine && engine !== 'comfyui' ? 'local/minimax-h3-image' : '',
     notes: ncnnMeta?.notes ?? `engine=${engine}`,
   });
 

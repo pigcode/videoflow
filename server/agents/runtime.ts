@@ -3493,7 +3493,7 @@ ${choiceHint}
     if (!includeExamples) {
       const active = accountStatus?.signedIn && accountStatus.mode === 'opendesign'
         ? '默认渠道为 OpenDesign 订阅。' : '';
-      return active + '指定模型前用 ' + listTool + ` 核对 available: true 和价格。未指定时可省略 model，由 ${BRAND.displayName} 按可用渠道和节点模式绑定。用户指定的模型或渠道不可用时先询问，禁止自行替换。`;
+      return active + '指定模型前用 ' + listTool + ` 核对 available: true 和价格（若列表中含 providerId: "local-agent" 的 local-agent-image/codex、local-agent-image/agy [Antigravity]、local-agent-image/gemini [Gemini CLI]，均为可用的 $0 本地生图/改图模型）。未指定时可省略 model，由 ${BRAND.displayName} 按可用渠道和节点模式绑定。用户指定的模型或渠道不可用时先询问，禁止自行替换。`;
     }
 
     const usable = models.filter(isModelAvailable);
@@ -3505,14 +3505,14 @@ ${choiceHint}
     if (accountStatus?.signedIn && accountStatus.mode === 'opendesign') {
       return [
         `Active model channel: OpenDesign account (no AtlasCloud BYOK API key configured).`,
-        `Always call \`${listTool}\` and pick models with \`available: true\` (prefer \`opendesign:*\` with \`providerId: "opendesign-account"\`) or omit \`model\` so ${BRAND.displayName} auto-binds the active OpenDesign model for each node's modality and mode. Do NOT hardcode unconfigured AtlasCloud model IDs.`,
+        `Always call \`${listTool}\` and pick models with \`available: true\` (prefer \`opendesign:*\` with \`providerId: "opendesign-account"\`; installed \`local-agent-image/codex\`, \`local-agent-image/agy\` [Antigravity], and \`local-agent-image/gemini\` [Gemini CLI] with \`providerId: "local-agent"\` are also valid $0 local image models) or omit \`model\` so ${BRAND.displayName} auto-binds the active model for each node's modality and mode. Do NOT hardcode unconfigured AtlasCloud model IDs.`,
         `Currently available OpenDesign models — Text: ${summarizeByModality('text')}; Image: ${summarizeByModality('image')}; Video: ${summarizeByModality('video')}; Audio: ${summarizeByModality('audio')}.`,
       ].join(' ');
     }
 
     if (usable.length > 0) {
       return [
-        `Before setting node models, call \`${listTool}\` to verify which models have \`available: true\` (or omit \`model\` so ${BRAND.displayName} auto-selects from the active configured provider).`,
+        `Before setting node models, call \`${listTool}\` to verify which models have \`available: true\` (including any installed $0 local coding agent image models: \`local-agent-image/codex\`, \`local-agent-image/agy\` [Antigravity], \`local-agent-image/gemini\` [Gemini CLI] with \`providerId: "local-agent"\`) or omit \`model\` so ${BRAND.displayName} auto-selects from the active configured provider.`,
         `Currently available models — Text: ${summarizeByModality('text')}; Image: ${summarizeByModality('image')}; Video: ${summarizeByModality('video')}; Audio: ${summarizeByModality('audio')}.`,
       ].join(' ');
     }

@@ -34,11 +34,30 @@ export function isLocalCodingAgentSupportedForNodeText(
   return Boolean(agent?.installed) && isLocalCodingAgentIdSupportedForNodeText(agent.id, agent);
 }
 
+const LOCAL_IMAGE_AGENT_ALIASES: Record<string, string> = {
+  antigravity: 'agy',
+  'antigravity-cli': 'agy',
+  'gemini-cli': 'gemini',
+  'openai-codex': 'codex',
+};
+
+const LOCAL_IMAGE_MODEL_ALIASES: Record<string, string[]> = {
+  agy: ['antigravity', 'agy', 'local-agent/agy', 'local-agent-image/antigravity'],
+  codex: ['codex', 'openai-codex', 'local-agent/codex'],
+  gemini: ['gemini', 'gemini-cli', 'local-agent/gemini', 'local-agent-image/gemini-cli'],
+};
+
+export function normalizeLocalImageAgentAlias(agentId: string): string {
+  const cleaned = agentId.trim();
+  const lower = cleaned.toLowerCase();
+  return LOCAL_IMAGE_AGENT_ALIASES[lower] ?? lower;
+}
+
 export function isLocalCodingAgentIdSupportedForNodeImage(
   agentId: string,
   agent?: Pick<LocalAgentInfo, 'isCustom'>,
 ): boolean {
-  const normalized = agentId.trim().toLowerCase();
+  const normalized = normalizeLocalImageAgentAlias(agentId);
   if (!normalized || normalized === 'opentv-native') return false;
   if (agent?.isCustom) return false;
   return SUPPORTED_LOCAL_NODE_IMAGE_AGENT_IDS.has(normalized);
@@ -60,8 +79,11 @@ export function buildLocalCodingAgentModelId(agentId: string): string {
 export function buildLocalCodingAgentImageModelId(agentId: string): string {
   const cleaned = agentId.trim();
   if (!cleaned) return '';
-  if (cleaned.startsWith(LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX)) return cleaned;
-  return `${LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX}${cleaned}`;
+  const suffix = cleaned.startsWith(LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX)
+    ? cleaned.slice(LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX.length)
+    : cleaned;
+  const normalized = normalizeLocalImageAgentAlias(suffix);
+  return normalized ? `${LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX}${normalized}` : '';
 }
 
 export function parseLocalCodingAgentId(
@@ -94,8 +116,26 @@ export function parseLocalCodingAgentImageId(
   if (normalizedProvider && normalizedProvider !== LOCAL_CODING_AGENT_PROVIDER_ID) {
     return undefined;
   }
-  const id = rawModel.slice(LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX.length).trim();
-  return id || undefined;
+  const rawSuffix = rawModel.slice(LOCAL_CODING_AGENT_IMAGE_MODEL_PREFIX.length).trim();
+  if (!rawSuffix) return undefined;
+  return LOCAL_IMAGE_AGENT_ALIASES[rawSuffix.toLowerCase()] ?? rawSuffix;
+}
+
+export function resolveLocalCodingAgentImageTarget(
+  modelId?: string | null,
+  providerId?: string | null,
+): string | undefined {
+  const explicit = parseLocalCodingAgentImageId(modelId, providerId);
+  if (explicit) return explicit;
+  const rawModel = (modelId ?? '').trim();
+  if ((providerId ?? '').trim() !== LOCAL_CODING_AGENT_PROVIDER_ID || !rawModel) {
+    return undefined;
+  }
+  const suffix = rawModel.startsWith(LOCAL_CODING_AGENT_MODEL_PREFIX)
+    ? rawModel.slice(LOCAL_CODING_AGENT_MODEL_PREFIX.length)
+    : rawModel;
+  const normalized = normalizeLocalImageAgentAlias(suffix);
+  return SUPPORTED_LOCAL_NODE_IMAGE_AGENT_IDS.has(normalized) ? normalized : undefined;
 }
 
 export function isLocalCodingAgentModel(
@@ -142,6 +182,8 @@ export function localAgentToModelDescriptor(agent: LocalAgentInfo): ModelDescrip
 
 export function localAgentToImageModelDescriptor(agent: LocalAgentInfo): ModelDescriptor {
   const modelId = buildLocalCodingAgentImageModelId(agent.id);
+  const canonicalId = normalizeLocalImageAgentAlias(agent.id);
+  const aliases = LOCAL_IMAGE_MODEL_ALIASES[canonicalId];
   const installed = Boolean(agent.installed);
   return {
     id: modelId,
@@ -153,12 +195,13 @@ export function localAgentToImageModelDescriptor(agent: LocalAgentInfo): ModelDe
     categories: ['local-agent', 'coding-agent', 'image', 'TEXT-TO-IMAGE', 'IMAGE-TO-IMAGE', 'EDIT'],
     supportedModes: ['text-to-image', 'image-to-image', 'edit', 'multi_ref_i2i'],
     supportsReferenceImages: true,
+    ...(aliases ? { aliases: [...aliases] } : {}),
     capabilities: {
       maxInputImages: 12,
       aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4'],
       defaultAspectRatio: '16:9',
     },
-    description: agent.description || `${agent.label} native local image tool`,
+    description: `${agent.label} local coding agent native image generation & editing ($0 local CLI)`,
     costTier: 'standard',
     priceUsd: 0,
     priceLabel: '$0',

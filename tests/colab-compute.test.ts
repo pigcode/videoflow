@@ -22,6 +22,8 @@ import {
 } from '../server/colab/colab-deploy.ts';
 import { tryBuildNativeComfyH3Workflow } from '../server/colab/h3-comfy-workflow.ts';
 import { createServer } from '../server/index.ts';
+import { connectLocalH3Provider } from '../server/providers/h3-connect.ts';
+import { listLocalVideoModels } from '../server/providers/local-video.ts';
 import { ProviderService } from '../server/providers/store.ts';
 
 function fakeChildProcess(): ChildProcess & EventEmitter {
@@ -468,5 +470,170 @@ describe('Google Colab GPU compute integration', () => {
     const statusRes = await api.request('/colab/deploy/status');
     const statusJson = (await statusRes.json()) as { deploy: { phase: string } };
     assert.equal(statusJson.deploy.phase, 'ready');
+  });
+
+  it('supports multi-reference images and voice audio on ComfyUI 0.49+ Ref2VA and exposes model capabilities', async (t) => {
+    const providerCfg = {
+      id: 'local-minimax-h3',
+      kind: 'local-video' as const,
+      name: 'Local MiniMax H3 (Free)',
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:8188',
+      notes: 'engine=comfyui',
+    };
+    const models = listLocalVideoModels(providerCfg);
+    const fl2va = models.find((m) => m.id === 'local/minimax-h3-fl2va');
+    const ref2va = models.find((m) => m.id === 'local/minimax-h3-ref2va');
+    assert.equal(fl2va?.capabilities?.maxInputImages, 2);
+    assert.equal(ref2va?.capabilities?.maxInputImages, 9);
+
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const mp4Bytes = Buffer.from('000000186674797069736f6d0000020069736f6d6d703431', 'hex');
+    const wavBytes = Buffer.alloc(46);
+    wavBytes.write('RIFF', 0);
+    wavBytes.writeUInt32LE(38, 4);
+    wavBytes.write('WAVE', 8);
+    wavBytes.write('fmt ', 12);
+    wavBytes.writeUInt32LE(16, 16);
+    wavBytes.writeUInt16LE(1, 20);
+    wavBytes.writeUInt16LE(1, 22);
+    wavBytes.writeUInt32LE(16000, 24);
+    wavBytes.writeUInt32LE(32000, 28);
+    wavBytes.writeUInt16LE(2, 32);
+    wavBytes.writeUInt16LE(16, 34);
+    wavBytes.write('data', 36);
+    wavBytes.writeUInt32LE(2, 40);
+    const uploads: string[] = [];
+    let submittedPrompt: Record<string, { class_type: string; inputs: Record<string, unknown> }> | null = null;
+    const objectInfo = {
+      MiniMaxH3ImageToVideo: { input: { required: {} } },
+      MiniMaxH3ReferenceToVideo: { input: { required: { ref_image_size: [['match', 'max']] } } },
+      MiniMaxH3AddGuide: { input: { required: {} } },
+      LoadAudio: { input: { required: {} } },
+      CreateVideo: { input: { required: {} } },
+      SaveVideo: { input: { required: {} } },
+      UNETLoader: {
+        input: {
+          required: {
+            unet_name: [['minimax_h3_fl2va_pruned_int8_convrot.safetensors', 'minimax_h3_ref2va_pruned_int8_convrot.safetensors']],
+          },
+        },
+      },
+      LoraLoaderModelOnly: {
+        input: {
+          required: {
+            lora_name: [['minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors', 'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors']],
+          },
+        },
+      },
+      CLIPLoader: { input: { required: { clip_name: [['qwen3vl_32b_minimax_h3_int8_convrot.safetensors']] } } },
+      VAELoader: {
+        input: {
+          required: {
+            vae_name: [['minimax_h3_video_vae_int8_convrot.safetensors', 'minimax_h3_audio_vae_fp32.safetensors']],
+          },
+        },
+      },
+    };
+    const mockComfy = createHttpServer((req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      if (url.pathname === '/object_info') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(objectInfo));
+        return;
+      }
+      if (url.pathname === '/system_stats') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ system: { comfyui_version: '0.49.0' }, devices: [{ name: 'NVIDIA A100' }] }));
+        return;
+      }
+      if (url.pathname === '/upload/image') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const body = Buffer.concat(chunks).toString('latin1');
+          const m = /filename="([^"]+)"/.exec(body);
+          const name = m?.[1] || `up_${uploads.length}`;
+          uploads.push(name);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ name, subfolder: '' }));
+        });
+        return;
+      }
+      if (url.pathname === '/prompt') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            prompt: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+          };
+          submittedPrompt = parsed.prompt;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ prompt_id: 'pid-multi-ref' }));
+        });
+        return;
+      }
+      if (url.pathname === '/history/pid-multi-ref') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ 'pid-multi-ref': { status: { completed: true }, outputs: { '17': { videos: [{ filename: 'out.mp4' }] } } } }));
+        return;
+      }
+      if (url.pathname === '/view') {
+        res.writeHead(200, { 'Content-Type': 'video/mp4' });
+        res.end(mp4Bytes);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => mockComfy.listen(0, '127.0.0.1', () => resolve()));
+    const addr = mockComfy.address() as { port: number };
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-multiref-'));
+    t.after(async () => {
+      await new Promise<void>((resolve) => mockComfy.close(() => resolve()));
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    const service = new ProviderService(path.join(tmp, 'config.json'));
+    const connectOut = await connectLocalH3Provider(
+      service,
+      path.resolve('.'),
+      { engine: 'comfyui', baseUrl: `http://127.0.0.1:${addr.port}`, verify: true },
+      () => true,
+    );
+    assert.equal(connectOut.ok, true);
+    if (connectOut.ok) {
+      assert.equal(connectOut.provider.defaultImageModel, '');
+    }
+
+    const pngUrl = `data:image/png;base64,${pngBytes.toString('base64')}`;
+    const wavUrl = `data:audio/wav;base64,${wavBytes.toString('base64')}`;
+    const result = await service.generateVideo({
+      model: 'local/minimax-h3-ref2va',
+      providerId: 'local-minimax-h3',
+      mode: 'reference-to-video',
+      prompt: 'Two characters talking across an oak desk',
+      aspectRatio: '9:16',
+      resolution: '720p',
+      duration: 7,
+      referenceImages: [pngUrl, pngUrl, pngUrl],
+      audio: wavUrl,
+    });
+    assert.equal(result.outputs.length, 1);
+    assert.equal(uploads.length, 4);
+    assert.ok(submittedPrompt);
+    const h3 = (submittedPrompt as Record<string, { class_type: string; inputs: Record<string, unknown> }>)['8'];
+    assert.equal(h3.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.equal(h3.inputs.width, 768);
+    assert.equal(h3.inputs.height, 1344);
+    assert.equal(h3.inputs.ref_image_size, 'max');
+    assert.ok(h3.inputs['ref_images.ref_image_0']);
+    assert.ok(h3.inputs['ref_images.ref_image_1']);
+    assert.ok(h3.inputs['ref_images.ref_image_2']);
+    assert.ok(h3.inputs['ref_audios.ref_audio_0']);
+    assert.equal(h3.inputs.prompt, '<Picture 1> <Picture 2> <Picture 3> <Audio 1> Two characters talking across an oak desk');
   });
 });

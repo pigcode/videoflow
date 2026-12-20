@@ -569,7 +569,7 @@ export function normalizeTrackingModelId(
   const trimmed = modelId.trim();
   if (!trimmed) return undefined;
   const provider = normalizeTrackingProvider(providerId);
-  if (provider === 'local-agent' || (!provider && trimmed.startsWith('local-agent/'))) return 'local-agent';
+  if (provider === 'local-agent' || (!provider && /^local-agent(?:-image)?\//.test(trimmed))) return 'local-agent';
   if (provider === 'custom_byok' || provider === 'openai-compatible') {
     return 'custom_model';
   }

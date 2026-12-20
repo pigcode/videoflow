@@ -56,6 +56,7 @@ export interface LocalVideoGenerationOptions {
   image?: string | Buffer;
   lastImage?: string | Buffer;
   referenceImages?: Array<string | Buffer>;
+  audio?: string | Buffer;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;
@@ -346,20 +347,31 @@ function computeDimensions(
   }
 }
 
+function mimeTypeForMediaExt(ext: string): string {
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.wav') return 'audio/wav';
+  if (ext === '.mp3') return 'audio/mpeg';
+  if (ext === '.m4a') return 'audio/mp4';
+  if (ext === '.flac') return 'audio/flac';
+  if (ext === '.ogg') return 'audio/ogg';
+  return 'image/png';
+}
+
 async function resolveInputMedia(
   input: string | Buffer,
   fallbackName: string,
   signal?: AbortSignal,
 ): Promise<{ buffer: Buffer; filename: string; mimeType: string }> {
   if (Buffer.isBuffer(input)) {
-    return { buffer: input, filename: fallbackName, mimeType: 'image/png' };
+    return { buffer: input, filename: fallbackName, mimeType: mimeTypeForMediaExt(path.extname(fallbackName).toLowerCase()) };
   }
   const trimmed = input.trim();
   if (trimmed.startsWith('data:')) {
     const match = /^data:([^;,]+);base64,(.+)$/i.exec(trimmed);
     if (!match) throw new Error('Invalid data URL for local video input media');
     const mimeType = match[1];
-    const ext = mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : 'png';
+    const ext = mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : mimeType.includes('wav') ? 'wav' : mimeType.includes('mpeg') ? 'mp3' : 'png';
     return {
       buffer: Buffer.from(match[2], 'base64'),
       filename: `${path.parse(fallbackName).name}.${ext}`,
@@ -378,12 +390,10 @@ async function resolveInputMedia(
   }
   // Local file path
   const buf = await readFile(trimmed).catch(localFileFailure('input'));
-  const ext = path.extname(trimmed).toLowerCase();
-  const mimeType = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
   return {
     buffer: buf,
     filename: path.basename(trimmed) || fallbackName,
-    mimeType,
+    mimeType: mimeTypeForMediaExt(path.extname(trimmed).toLowerCase()),
   };
 }
 
@@ -449,6 +459,7 @@ async function buildComfyVideoWorkflow(opts: {
   firstFrameName?: string;
   lastFrameName?: string;
   refImageNames: string[];
+  refAudioNames?: string[];
   signal?: AbortSignal;
 }): Promise<Record<string, unknown>> {
   const custom = await loadCustomWorkflowTemplate({
@@ -493,6 +504,9 @@ async function buildComfyVideoWorkflow(opts: {
   if (!freeVideoNode) {
     const nativeGraph = tryBuildNativeComfyH3Workflow(objectInfo, opts);
     if (nativeGraph) return nativeGraph;
+  }
+  if (opts.refImageNames.length > 1) {
+    throw new Error('当前视频通道仅支持一张参考图，请移除多余图片或切换到支持多参考图的通道。');
   }
 
   if (freeVideoNode) {
@@ -1053,6 +1067,12 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     const uploaded = await uploadComfyImage(baseUrl, opts.apiKey, ref, `ref_${i + 1}.png`, opts.signal);
     refImageNames.push(uploaded);
   }
+  const refAudioNames: string[] = [];
+  if (opts.audio) {
+    await opts.onProgress?.('Uploading reference audio to local server...');
+    const fallbackAudio = typeof opts.audio === 'string' && !opts.audio.startsWith('data:') && !/^https?:\/\//i.test(opts.audio) ? (path.basename(opts.audio) || 'ref_audio.wav') : 'ref_audio.wav';
+    refAudioNames.push(await uploadComfyImage(baseUrl, opts.apiKey, opts.audio, fallbackAudio, opts.signal));
+  }
 
   const workflow = await buildComfyVideoWorkflow({
     baseUrl,
@@ -1067,6 +1087,7 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     firstFrameName,
     lastFrameName,
     refImageNames,
+    refAudioNames,
     signal: opts.signal,
   });
 

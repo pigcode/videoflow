@@ -2315,7 +2315,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     name: 'opentv_list_models',
     title: 'List Available AI Models',
     description:
-      'List curated & live models across OpenDesign, AtlasCloud, and configured BYOK providers with real credential-checked availability (`available` / `unavailableReason`), pricing, costTier, and inputContract parameter constraints. Prefer the compatible `isUserDefault: true` model unless the user chose another. For a partial catalog, query a specific ID for details. Always pick models with `available: true` (or omit `model` when adding nodes so the server binds the signed-in channel automatically).',
+      'List curated & live models across OpenDesign, AtlasCloud, configured BYOK providers, and installed local coding agent image models (`providerId: "local-agent"`, IDs `local-agent-image/codex`, `local-agent-image/agy` for Antigravity, `local-agent-image/gemini` for Gemini CLI at $0) with real credential-checked availability (`available` / `unavailableReason`), pricing, costTier, and inputContract parameter constraints. Prefer the compatible `isUserDefault: true` model unless the user chose another. For a partial catalog, query a specific ID for details. Always pick models with `available: true` (or omit `model` when adding nodes so the server binds the signed-in channel automatically).',
     readOnlyHint: true,
     inputShape: {
       modality: z.enum(['text', 'image', 'video', 'audio']).optional(),

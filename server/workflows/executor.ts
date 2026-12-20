@@ -2923,7 +2923,7 @@ export class WorkflowExecutor {
                 ? []
                 : upstream.referenceImagePaths,
             videoPath: usesVideoInput ? upstreamVideoPath : undefined,
-            audioPath: isLipsync ? upstreamAudioPath : undefined,
+            audioPath: isLipsync || Boolean(requestedModel?.includes('ref2va')) ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
             seed: batchSeed,

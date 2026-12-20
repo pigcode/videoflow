@@ -14,7 +14,7 @@ import {
   resolveProviderBrandId,
   type BrandFallbackSymbol,
 } from '@shared/brand-icons';
-import { isLocalCodingAgentModel } from '@shared/local-agent-models';
+import { isAnyLocalCodingAgentModel } from '@shared/local-agent-models';
 import type { LocalAgentInfo, ProviderConfig } from '@shared/types';
 import { OpenTvMark } from './OpenTvMark';
 
@@ -209,7 +209,7 @@ export function ModelAvatar({
   preferMark?: boolean;
   className?: string;
 }) {
-  const isLocalAgent = isLocalCodingAgentModel(modelId, providerId);
+  const isLocalAgent = isAnyLocalCodingAgentModel(modelId, providerId);
   const resolvedFallback = fallbackBrand ?? resolveProviderBrandId(providerId);
   const brandId = resolveModelBrandId(modelId, resolvedFallback);
   return (

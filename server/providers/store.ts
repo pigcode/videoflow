@@ -107,8 +107,8 @@ import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { matchMedia, mediaRequest, missingMediaModel, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
-import { buildLocalCodingAgentImageModelId, isLocalCodingAgentImageModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId, parseLocalCodingAgentImageId } from '../../shared/local-agent-models.ts';
-import { tryDispatchLocalAgentImage } from './local-agent-image.ts';
+import { isLocalCodingAgentImageModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+import { listLocalAgentImageModels, resolveDefaultLocalAgentImageBinding, tryDispatchLocalAgentImage } from './local-agent-image.ts';
 import { checkProviderSupport, localFallback } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
@@ -1567,10 +1567,13 @@ export class ProviderService {
       }),
     );
 
+    const localImageModels = (!opts.providerId || opts.providerId === LOCAL_CODING_AGENT_PROVIDER_ID) && (!opts.modality || opts.modality === 'image')
+      ? await listLocalAgentImageModels((await this.getUserSettings()).defaultAgent?.agentId)
+      : [];
     opts.signal?.throwIfAborted();
     const seen = new Set<string>();
     let combined: ModelDescriptor[] = [];
-    for (const group of lists) {
+    for (const group of [...lists, localImageModels]) {
       for (const m of group) {
         const key = `${m.providerId}::${m.id}`;
         if (seen.has(key)) continue;
@@ -2365,8 +2368,8 @@ export class ProviderService {
       return {};
     }
 
-    const localImageAgent = modality === 'image' ? parseLocalCodingAgentImageId(rawModel, rawProviderId) : undefined;
-    if (localImageAgent) return { model: buildLocalCodingAgentImageModelId(localImageAgent), providerId: LOCAL_CODING_AGENT_PROVIDER_ID };
+    const localImg = await resolveDefaultLocalAgentImageBinding(modality, rawModel, rawProviderId, () => this.getConfiguredModelDefaults());
+    if (localImg) return localImg;
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, rawProviderId);
     const enabled = providers.filter((p) => p.enabled);
@@ -2990,8 +2993,11 @@ export class ProviderService {
       throw new NodeValidationError('Ref2VA requires a reference image.', 'video_ref_missing_image');
     }
     const singleInput = provider.kind === 'fal' || provider.kind === 'wavespeed' || engine === 'sglang';
-    if (referenceOnly && (singleInput || engine === 'comfyui' || engine === 'freevideo') && (req.referenceImages?.length ?? 0) > 1) {
+    if (referenceOnly && (singleInput || engine === 'freevideo') && (req.referenceImages?.length ?? 0) > 1) {
       throw new Error('当前视频通道仅支持一张参考图，请移除多余图片或切换到支持多参考图的通道。');
+    }
+    if (referenceOnly && engine === 'comfyui' && (req.referenceImages?.length ?? 0) > 9) {
+      throw new Error('ComfyUI MiniMax H3 Ref2VA supports at most 9 reference images per shot.');
     }
     const image = referenceOnly && singleInput ? req.referenceImages?.[0] ?? (engine ? req.image : undefined) : req.image;
 
@@ -3170,6 +3176,7 @@ export class ProviderService {
         image,
         lastImage: req.lastImage,
         referenceImages: req.referenceImages,
+        audio: req.audio,
         duration: req.duration,
         resolution: req.resolution,
         aspectRatio: req.aspectRatio,

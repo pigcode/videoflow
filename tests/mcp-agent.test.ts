@@ -9,7 +9,7 @@ import { ApiError, JobCancelledError, pollJob } from '../web/src/api/job-poll.ts
 import { pollBrowserLogin } from '../web/src/store/login-poll.ts';
 import { clearAgentDiscoveryCache, discoverLocalAgents } from '../server/agents/discovery.ts';
 import { createServer as createHttpServer } from 'node:http';
-import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
+import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts'; import { setLocalAgentImageBinaryResolverForTests } from '../server/providers/local-agent-image.ts';
 import {
   createWorkflowProviderAdapter,
   MissingProviderCredentialsError,
@@ -3100,7 +3100,7 @@ if (args.at(-1).includes('FAIL')) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
-      clearOpenDesignCaches();
+      clearOpenDesignCaches(); setLocalAgentImageBinaryResolverForTests(null);
       await rm(tmpRoot, { recursive: true, force: true });
     });
 
@@ -3117,7 +3117,7 @@ if (args.at(-1).includes('FAIL')) {
     delete process.env.DEEPSEEK_API_KEY;
     delete process.env.OPENAI_COMPATIBLE_BASE_URL;
     delete process.env.OPENAI_COMPATIBLE_API_KEY;
-    clearOpenDesignCaches();
+    clearOpenDesignCaches(); setLocalAgentImageBinaryResolverForTests(() => null);
 
     const submittedCalls: Array<{ path: string; body: Record<string, unknown> }> = [];
     const mockState = {
