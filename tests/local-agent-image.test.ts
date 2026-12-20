@@ -23,6 +23,7 @@ import {
   setLocalAgentImageRunnerForTests,
 } from '../server/providers/local-agent-image.ts';
 import { ProviderService } from '../server/providers/store.ts';
+import { rankAgentModels } from '../server/agents/model-catalog.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { selectMediaModel } from '../shared/model-capabilities.ts';
 import { defaultModelChoices } from '../web/src/platform/models.ts';
@@ -557,6 +558,30 @@ rl.on('line', (line) => {
       }),
       { model: 'local-agent-image/agy', providerId: LOCAL_CODING_AGENT_PROVIDER_ID },
     );
+
+    // Unfiltered opentv_list_models must rank local $0 models ahead of 70+ cloud catalog entries
+    const cloudModels = Array.from({ length: 75 }, (_, i) => ({
+      ...odImage,
+      id: `opendesign:cloud-model-${i}`,
+      name: `Cloud ${i}`,
+      displayName: `Cloud ${i}`,
+    }));
+    const rankedWithCloud = rankAgentModels([...cloudModels, ...localImgs], { image: 'local-agent-image/agy' });
+    assert.equal(rankedWithCloud[0]?.id, 'local-agent-image/agy');
+    assert.equal(rankedWithCloud[0]?.isUserDefault, true);
+    assert.deepEqual(
+      rankedWithCloud.slice(0, 3).map((m) => m.id),
+      ['local-agent-image/agy', 'local-agent-image/codex', 'local-agent-image/gemini'],
+    );
+    const unfilteredMcp = await callOpenTvMcpTool('opentv_list_models', {}, mcpDeps);
+    const unfilteredIds = ((unfilteredMcp.structuredContent?.models ?? []) as Array<{ id: string }>).map((m) => m.id);
+    assert.ok(unfilteredIds.includes('local-agent-image/agy'));
+    assert.ok(unfilteredIds.includes('local-agent-image/codex'));
+    assert.ok(unfilteredIds.includes('local-agent-image/gemini'));
+
+    // Specialized image modes must not misbind local-agent-image default
+    const upscaleBinding = await serverHandle.providers.resolveNodeModelBinding({ nodeType: 'image', mode: 'upscale' });
+    assert.notEqual(upscaleBinding.providerId, LOCAL_CODING_AGENT_PROVIDER_ID);
 
     const { project } = await serverHandle.store.createProject({ name: 'Default Local Agent Image' });
     const batchRes = await callOpenTvMcpTool(

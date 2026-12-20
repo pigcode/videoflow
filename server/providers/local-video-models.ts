@@ -1,3 +1,4 @@
+import { requiresSpecializedModel } from '../../shared/account-models.ts';
 import type { ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { MissingProviderCredentialsError } from './errors.ts';
 import type { LocalVideoEngine } from './local-video.ts';
@@ -52,6 +53,29 @@ export function routedH3Model(providers: ProviderConfig[], raw: string, provider
   }
   const owner = bound?.kind === 'local-video' ? bound : owners[0];
   return { id: (owner && providerH3Model(owner, raw))?.id ?? model.id, ownerId: owner?.id };
+}
+
+export async function resolveDefaultLocalVideoBinding(
+  providers: ProviderConfig[],
+  modality: string,
+  rawModel: string,
+  rawProviderId: string,
+  mode: string | undefined,
+  getConfiguredDefaults: () => Promise<{ image?: string; video?: string } | undefined>,
+): Promise<{ model: string; providerId: string } | undefined> {
+  if ((modality !== 'video' && modality !== 'image') || rawModel || rawProviderId || requiresSpecializedModel({ mode })) {
+    return undefined;
+  }
+  const configured = await getConfiguredDefaults();
+  const preferredRaw = (modality === 'video' ? configured?.video : configured?.image)?.trim() ?? '';
+  const local = localH3Model(preferredRaw);
+  if (!local || local.modality !== modality) return undefined;
+  const enabledLocals = providers.filter(p => p.enabled && p.kind === 'local-video' && Boolean(p.baseUrl?.trim()));
+  if (!enabledLocals.length) return undefined;
+  const routed = routedH3Model(providers, preferredRaw, undefined, modality);
+  const owner = (routed?.ownerId ? enabledLocals.find(p => p.id === routed.ownerId) : undefined) ?? enabledLocals[0];
+  if (modality === 'image' && /\bengine=(?:comfyui|h3-ncnn|h3c)\b/i.test(owner.notes ?? '')) return undefined;
+  return { model: routed?.id ?? local.id, providerId: owner.id };
 }
 
 export function buildLocalVideoModels(

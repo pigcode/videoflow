@@ -110,7 +110,7 @@ import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels }
 import { isLocalCodingAgentImageModel, LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import { listLocalAgentImageModels, resolveDefaultLocalAgentImageBinding, tryDispatchLocalAgentImage } from './local-agent-image.ts';
 import { checkProviderSupport, localFallback } from './provider-support.ts';
-import { localH3Model, routedH3Model } from './local-video-models.ts';
+import { localH3Model, resolveDefaultLocalVideoBinding, routedH3Model } from './local-video-models.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
 import { DEFAULT_LOCAL_H3_URL, detectLocalVideoEngine, generateLocalImage, generateLocalVideo, listLocalVideoModels, testLocalVideoConnection } from './local-video.ts';
@@ -2368,9 +2368,11 @@ export class ProviderService {
       return {};
     }
 
-    const localImg = await resolveDefaultLocalAgentImageBinding(modality, rawModel, rawProviderId, () => this.getConfiguredModelDefaults());
+    const localImg = await resolveDefaultLocalAgentImageBinding(modality, rawModel, rawProviderId, () => this.getConfiguredModelDefaults(), input.mode);
     if (localImg) return localImg;
     const providers = await this.loadInternalProviders();
+    const localVid = await resolveDefaultLocalVideoBinding(providers, modality, rawModel, rawProviderId, input.mode, () => this.getConfiguredModelDefaults());
+    if (localVid) return localVid;
     checkSavedKey(providers, rawProviderId);
     const enabled = providers.filter((p) => p.enabled);
 

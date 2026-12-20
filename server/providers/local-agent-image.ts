@@ -4,6 +4,7 @@ import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, writeFile } from
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentApproval, AgentMessagePhase } from '../../shared/agent-types.ts';
+import { requiresSpecializedModel } from '../../shared/account-models.ts';
 import type { ModelDescriptor } from '../../shared/types.ts';
 import {
   buildLocalCodingAgentImageModelId,
@@ -633,6 +634,7 @@ export async function resolveDefaultLocalAgentImageBinding(
   rawModel: string,
   rawProviderId: string,
   getConfiguredDefaults: () => Promise<{ image?: string } | undefined>,
+  mode?: string,
 ): Promise<{ model: string; providerId: string } | undefined> {
   if (modality !== 'image') return undefined;
   const explicit = resolveLocalCodingAgentImageTarget(rawModel, rawProviderId);
@@ -642,7 +644,7 @@ export async function resolveDefaultLocalAgentImageBinding(
       providerId: LOCAL_CODING_AGENT_PROVIDER_ID,
     };
   }
-  if (!rawModel && !rawProviderId) {
+  if (!rawModel && !rawProviderId && !requiresSpecializedModel({ mode })) {
     const configured = await getConfiguredDefaults();
     const preferred = resolveLocalCodingAgentImageTarget(configured?.image, undefined);
     if (preferred && (await isLocalAgentImageBinaryInstalled(preferred))) {

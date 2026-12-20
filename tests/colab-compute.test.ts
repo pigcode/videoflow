@@ -23,7 +23,9 @@ import {
 import { tryBuildNativeComfyH3Workflow } from '../server/colab/h3-comfy-workflow.ts';
 import { createServer } from '../server/index.ts';
 import { connectLocalH3Provider } from '../server/providers/h3-connect.ts';
+import { resolveDefaultLocalVideoBinding } from '../server/providers/local-video-models.ts';
 import { listLocalVideoModels } from '../server/providers/local-video.ts';
+import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { ProviderService } from '../server/providers/store.ts';
 
 function fakeChildProcess(): ChildProcess & EventEmitter {
@@ -635,5 +637,91 @@ describe('Google Colab GPU compute integration', () => {
     assert.ok(h3.inputs['ref_images.ref_image_2']);
     assert.ok(h3.inputs['ref_audios.ref_audio_0']);
     assert.equal(h3.inputs.prompt, '<Picture 1> <Picture 2> <Picture 3> <Audio 1> Two characters talking across an oak desk');
+  });
+
+  it('honors configured local/minimax-h3 video default in binding, MCP add_node, and guards specialized/video-only modes', async (t) => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-local-vid-default-'));
+    const serverHandle = await createServer({
+      projectsDir: path.join(tmp, 'projects'),
+      configPath: path.join(tmp, 'config.json'),
+      templatesPath: path.join(tmp, 'templates.json'),
+      enableWatcher: false,
+      writeRuntimeState: false,
+    });
+    t.after(async () => {
+      await serverHandle.close();
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    await serverHandle.providers.upsertProvider({
+      id: 'local-minimax-h3',
+      kind: 'local-video',
+      name: 'Local MiniMax H3 (Free)',
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:8188',
+      notes: 'engine=comfyui',
+    });
+    await serverHandle.providers.updateUserSettings({
+      defaultModels: { video: 'local/minimax-h3-ref2va' },
+    });
+
+    const mcpDeps = {
+      projectStore: serverHandle.store,
+      providers: serverHandle.providers,
+      executor: serverHandle.executor,
+    };
+    const unfiltered = await callOpenTvMcpTool('opentv_list_models', {}, mcpDeps);
+    const ids = ((unfiltered.structuredContent?.models ?? []) as Array<{ id: string }>).map((m) => m.id);
+    assert.ok(ids.includes('local/minimax-h3-ref2va'));
+    assert.ok(ids.includes('local/minimax-h3-fl2va'));
+
+    const { project } = await serverHandle.store.createProject({ name: 'Local Video Default' });
+    const added = await callOpenTvMcpTool(
+      'opentv_add_node',
+      { projectId: project.id, type: 'video', prompt: 'Two characters talking' },
+      mcpDeps,
+    );
+    const nodeData = ((added.structuredContent ?? {}).node as { data: { model?: string; providerId?: string } }).data;
+    assert.equal(nodeData.model, 'local/minimax-h3-ref2va');
+    assert.equal(nodeData.providerId, 'local-minimax-h3');
+
+    const extended = await callOpenTvMcpTool(
+      'opentv_add_node',
+      { projectId: project.id, type: 'video', mode: 'video-extend', prompt: 'Extend shot' },
+      mcpDeps,
+    );
+    const extData = ((extended.structuredContent ?? {}).node as { data: { model?: string; providerId?: string } }).data;
+    assert.notEqual(extData.model, 'local/minimax-h3-ref2va');
+
+    const comfyOnlyImg = await resolveDefaultLocalVideoBinding(
+      [{ id: 'local-minimax-h3', name: 'Local MiniMax H3 (Free)', kind: 'local-video', enabled: true, hasApiKey: false, baseUrl: 'http://127.0.0.1:8188', notes: 'engine=comfyui' }],
+      'image',
+      '',
+      '',
+      undefined,
+      async () => ({ image: 'local/minimax-h3-image' }),
+    );
+    assert.equal(comfyOnlyImg, undefined);
+
+    // Also verify bind() inside loadGraphModels respects pinned local video default even when OpenDesign account models exist
+    const { loadGraphModels } = await import('../server/projects/account-models.ts');
+    const mockSvc = {
+      listProviders: async () => [
+        { id: 'opendesign-account', kind: 'opendesign-account' as const, enabled: true, hasApiKey: false },
+        { id: 'local-minimax-h3', kind: 'local-video' as const, enabled: true, hasApiKey: false, baseUrl: 'http://127.0.0.1:8188', notes: 'engine=comfyui' },
+      ],
+      getAccountStatus: async () => ({ signedIn: true }),
+      getUserSettings: async () => ({ defaultModels: { video: 'opendesign:happywan' } }),
+      getConfiguredModelDefaults: async () => ({ video: 'local/minimax-h3-ref2va' }),
+      listModelsWithWarnings: async () => ({
+        models: [{ id: 'opendesign:happywan', name: 'HappyWan', displayName: 'HappyWan', providerId: 'opendesign-account', providerKind: 'opendesign-account' as const, modality: 'video' as const, categories: ['IMAGE-TO-VIDEO'], available: true }],
+        warnings: [],
+      }),
+      mediaCatalog: async () => () => ({ conflict: false }),
+    };
+    const routing = await loadGraphModels(mockSvc as never, [{ type: 'video' } as never]);
+    const vidData: { model?: string; providerId?: string } = {};
+    routing?.bind('video', vidData);
+    assert.deepEqual(vidData, { model: 'local/minimax-h3-ref2va', providerId: 'local-minimax-h3' });
   });
 });

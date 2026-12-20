@@ -26,6 +26,7 @@ import { buildLocalCodingAgentImageModelId, LOCAL_CODING_AGENT_PROVIDER_ID, reso
 import { CURATED_MODELS, findCuratedModel, resolveModelAlias } from '../../shared/model-presets.ts';
 import type { CanvasDocument, CanvasNode, CanvasNodeData, ModelDescriptor, ModelModality, NodeType, ProviderConfig } from '../../shared/types.ts';
 import { isLocalAgentImageBinaryInstalled } from '../providers/local-agent-image.ts';
+import { resolveDefaultLocalVideoBinding } from '../providers/local-video-models.ts';
 import { mediaRequest, missingMediaModel, type MediaRequest } from '../providers/media-model.ts';
 import type { ProviderService } from '../providers/store.ts';
 
@@ -96,8 +97,11 @@ export async function loadGraphModels(
     );
   const select = await loadMedia(service, providers, inputs, loadAccountCatalog ? models : undefined);
   const defaults = account ? (await service.getUserSettings()).defaultModels : undefined;
-  const configuredImageDefault = account ? resolveLocalCodingAgentImageTarget((await service.getConfiguredModelDefaults()).image) : undefined;
+  const configuredDefaults = await service.getConfiguredModelDefaults();
+  const configuredImageDefault = resolveLocalCodingAgentImageTarget(configuredDefaults?.image);
   const pinnedLocalImageAgent = configuredImageDefault && (await isLocalAgentImageBinaryInstalled(configuredImageDefault)) ? configuredImageDefault : undefined;
+  const pinnedLocalVideo = await resolveDefaultLocalVideoBinding(providers, 'video', '', '', undefined, async () => configuredDefaults);
+  const pinnedLocalImageH3 = await resolveDefaultLocalVideoBinding(providers, 'image', '', '', undefined, async () => configuredDefaults);
 
   function bind(type: NodeType, data: Partial<CanvasNodeData>, allowAlternative = true, allowUnsupportedExternal = false) {
     if (type === 'image') {
@@ -106,10 +110,20 @@ export async function loadGraphModels(
         Object.assign(data, { model: buildLocalCodingAgentImageModelId(explicitLocal), providerId: LOCAL_CODING_AGENT_PROVIDER_ID });
         return;
       }
-      if (!data.model?.trim() && !data.providerId && pinnedLocalImageAgent) {
-        Object.assign(data, { model: buildLocalCodingAgentImageModelId(pinnedLocalImageAgent), providerId: LOCAL_CODING_AGENT_PROVIDER_ID });
-        return;
+      if (!data.model?.trim() && !data.providerId && !requiresSpecializedModel(data)) {
+        if (pinnedLocalImageAgent) {
+          Object.assign(data, { model: buildLocalCodingAgentImageModelId(pinnedLocalImageAgent), providerId: LOCAL_CODING_AGENT_PROVIDER_ID });
+          return;
+        }
+        if (pinnedLocalImageH3) {
+          Object.assign(data, pinnedLocalImageH3);
+          return;
+        }
       }
+    }
+    if (type === 'video' && !data.model?.trim() && !data.providerId && !requiresSpecializedModel(data) && pinnedLocalVideo) {
+      Object.assign(data, pinnedLocalVideo);
+      return;
     }
     if (type === 'audio' && data.providerId) {
       const provider = providers.find(item => item.id === data.providerId);
