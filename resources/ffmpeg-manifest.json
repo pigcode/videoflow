@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "platforms": {
+    "darwin-arm64": null,
+    "darwin-x64": null,
+    "win32-x64": null,
+    "linux-x64": null
+  },
+  "note": "待发布固定 SHA-256 的 LGPL-2.1+ (含 BSD-2-Clause libopenh264) 托管构建；当前优先使用手动指定路径或系统 PATH。"
+}

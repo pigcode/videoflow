@@ -1,0 +1,65 @@
+{
+  "id": "digital-human-lipsync",
+  "name": "数字人口型同步流 (9:16)",
+  "description": "适合口播带货、知识讲解与虚拟主播的 9:16 竖屏工作流：脚本文案并行生成语音与人物形象，经 Lipsync 合成口型视频后输出。",
+  "category": "商业广告",
+  "aspectRatio": "9:16",
+  "nodes": [
+    {
+      "id": "script-copy",
+      "kind": "Script",
+      "title": "口播文案脚本",
+      "position": { "x": 60, "y": 210 },
+      "prompt": "撰写一段约 8 秒、节奏明快的 9:16 竖屏产品口播文案，控制在 30 个汉字以内，便于清晰断句与口型同步。",
+      "textContent": "还在逐帧手调分镜？用 VideoFlow 把脚本、角色和音画串成一条画布流，三分钟就能出第一版预演！"
+    },
+    {
+      "id": "audio-tts",
+      "kind": "Audio",
+      "title": "主播人声合成",
+      "position": { "x": 420, "y": 90 },
+      "prompt": "还在逐帧手调分镜？用 VideoFlow 把脚本、角色和音画串成一条画布流，三分钟就能出第一版预演！"
+    },
+    {
+      "id": "img-avatar",
+      "kind": "Image",
+      "title": "数字人正面定妆图",
+      "position": { "x": 420, "y": 340 },
+      "prompt": "竖屏 9:16 棚拍中近景，亲和力强的年轻科技主播正对镜头微笑，身穿简洁浅灰针织衫，柔和三点布光，背景为浅景深现代工作台，面部无遮挡、口唇清晰。"
+    },
+    {
+      "id": "vid-lipsync",
+      "kind": "Video",
+      "title": "口型同步视频 (Lipsync)",
+      "position": { "x": 790, "y": 210 },
+      "prompt": "保持正面机位稳定，根据输入人声精确驱动唇部开合与自然眨眼、轻微点头动作，面部五官与背景光影保持一致。",
+      "video": {
+        "mode": "Lipsync",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": true,
+        "steps": 4,
+        "seed": 3001,
+        "fps": 24,
+        "lengthFrames": 192,
+        "width": 768,
+        "height": 1344,
+        "durationSec": 8
+      }
+    },
+    {
+      "id": "editor-export",
+      "kind": "Editor",
+      "title": "口播成片导出",
+      "position": { "x": 1160, "y": 210 },
+      "prompt": ""
+    }
+  ],
+  "edges": [
+    { "fromNodeId": "script-copy", "fromChannel": "Text", "toNodeId": "audio-tts", "toChannel": "Text" },
+    { "fromNodeId": "script-copy", "fromChannel": "Text", "toNodeId": "img-avatar", "toChannel": "Text" },
+    { "fromNodeId": "audio-tts", "fromChannel": "Audio", "toNodeId": "vid-lipsync", "toChannel": "Audio" },
+    { "fromNodeId": "img-avatar", "fromChannel": "Image", "toNodeId": "vid-lipsync", "toChannel": "Image" },
+    { "fromNodeId": "vid-lipsync", "fromChannel": "Video", "toNodeId": "editor-export", "toChannel": "Video" }
+  ]
+}

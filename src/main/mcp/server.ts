@@ -13,6 +13,7 @@ const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const MCP_PATH_PATTERN = /^\/mcp\/([^/]+)$/;
 
 export interface TurnBinding {
+  runId?: string;
   seriesId: string;
   episodeId: string;
   canvasId: string;
@@ -188,6 +189,10 @@ export class LocalMcpServer {
         },
       },
     };
+  }
+
+  isActiveBinding(binding: TurnBinding): boolean {
+    return Array.from(this.turns.values()).includes(binding);
   }
 
   revokeRun(token: string): boolean {

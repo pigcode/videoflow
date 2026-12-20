@@ -1,23 +1,208 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { InteractionRequestEnvelope } from '@pigcode/agent-native';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { IPC, type VideoflowApi } from '@shared/ipc';
+
+function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
+  const wrapped = (_event: IpcRendererEvent, payload: T): void => {
+    listener(payload);
+  };
+  ipcRenderer.on(channel, wrapped);
+  return () => {
+    ipcRenderer.removeListener(channel, wrapped);
+  };
+}
 
 const api: VideoflowApi = {
   getHealth: () => ipcRenderer.invoke(IPC.appHealth),
+  setTheme: (mode) => ipcRenderer.invoke(IPC.appSetTheme, mode),
   runDbRoundtrip: () => ipcRenderer.invoke(IPC.dbRoundtrip),
+  getMcpStatus: () => ipcRenderer.invoke(IPC.mcpStatus),
+  // dialogs & shell
+  openDirectory: (title) => ipcRenderer.invoke(IPC.dialogOpenDirectory, title),
+  openFile: (opts) => ipcRenderer.invoke(IPC.dialogOpenFile, opts),
+  saveFile: (opts) => ipcRenderer.invoke(IPC.dialogSaveFile, opts),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  revealInFolder: (absOrRel) => ipcRenderer.invoke(IPC.shellRevealInFolder, absOrRel),
+  // settings
+  getSetting: (key) => ipcRenderer.invoke(IPC.settingsGet, key),
+  setSetting: (key, value) => ipcRenderer.invoke(IPC.settingsSet, key, value),
+  // series & episode
+  listSeries: () => ipcRenderer.invoke(IPC.seriesList),
+  createSeries: (opts) => ipcRenderer.invoke(IPC.seriesCreate, opts),
+  linkSeries: (rootPath, name) => ipcRenderer.invoke(IPC.seriesLink, rootPath, name),
+  relocateSeries: (seriesId, newRootPath) => ipcRenderer.invoke(IPC.seriesRelocate, seriesId, newRootPath),
+  deleteSeries: (seriesId) => ipcRenderer.invoke(IPC.seriesDelete, seriesId),
+  getSeriesDetail: (seriesId) => ipcRenderer.invoke(IPC.seriesGetDetail, seriesId),
+  readBible: (seriesId) => ipcRenderer.invoke(IPC.seriesReadBible, seriesId),
+  writeBible: (seriesId, content) => ipcRenderer.invoke(IPC.seriesWriteBible, seriesId, content),
+  exportSeriesZip: (seriesId, outZipPath) => ipcRenderer.invoke(IPC.seriesExportZip, seriesId, outZipPath),
+  importOpenTv: (seriesId, openTvDir, episodeTitle) => ipcRenderer.invoke(IPC.seriesImportOpenTv, seriesId, openTvDir, episodeTitle),
+  ensureInboxSeries: () => ipcRenderer.invoke(IPC.seriesEnsureInbox),
+  createEpisode: (seriesId, title) => ipcRenderer.invoke(IPC.episodeCreate, seriesId, title),
+  getEpisode: (seriesId, episodeId) => ipcRenderer.invoke(IPC.episodeGet, seriesId, episodeId),
+  moveEpisode: (opts) => ipcRenderer.invoke(IPC.episodeMove, opts),
+  updateEpisodeMaster: (seriesId, episodeId, patch) => ipcRenderer.invoke(IPC.episodeUpdateMaster, seriesId, episodeId, patch),
+  getCanvas: (seriesId, episodeId, canvasId) => ipcRenderer.invoke(IPC.episodeGetCanvas, seriesId, episodeId, canvasId),
+  mutateCanvas: (seriesId, episodeId, expectedRevision, ops, canvasId) => ipcRenderer.invoke(IPC.episodeMutateCanvas, seriesId, episodeId, expectedRevision, ops, canvasId),
+  // multi-sub-canvas
+  listCanvases: (seriesId, episodeId) => ipcRenderer.invoke(IPC.canvasList, seriesId, episodeId),
+  createCanvas: (seriesId, episodeId, title) => ipcRenderer.invoke(IPC.canvasCreate, seriesId, episodeId, title),
+  renameCanvas: (seriesId, episodeId, canvasId, title) => ipcRenderer.invoke(IPC.canvasRename, seriesId, episodeId, canvasId, title),
+  deleteCanvas: (seriesId, episodeId, canvasId) => ipcRenderer.invoke(IPC.canvasDelete, seriesId, episodeId, canvasId),
+  // recycle bin
+  trashEpisode: (seriesId, episodeId) => ipcRenderer.invoke(IPC.episodeTrash, seriesId, episodeId),
+  listTrashedEpisodes: (seriesId) => ipcRenderer.invoke(IPC.episodeListTrashed, seriesId),
+  restoreEpisode: (seriesId, episodeId) => ipcRenderer.invoke(IPC.episodeRestore, seriesId, episodeId),
+  purgeTrashedEpisode: (seriesId, episodeId) => ipcRenderer.invoke(IPC.episodePurge, seriesId, episodeId),
+  // templates
+  listWorkflowTemplates: (seriesId) => ipcRenderer.invoke(IPC.templatesList, seriesId),
+  saveCanvasAsTemplate: (seriesId, episodeId, opts) => ipcRenderer.invoke(IPC.templatesSave, seriesId, episodeId, opts),
+  applyWorkflowTemplate: (seriesId, episodeId, templateId, opts) => ipcRenderer.invoke(IPC.templatesApply, seriesId, episodeId, templateId, opts),
+  // entities & casting
+  listEntities: (seriesId) => ipcRenderer.invoke(IPC.entitiesList, seriesId),
+  mutateEntity: (seriesId, op) => ipcRenderer.invoke(IPC.entitiesMutate, seriesId, op),
+  listCastBatches: (seriesId) => ipcRenderer.invoke(IPC.entitiesListBatches, seriesId),
+  importFolderToBatch: (seriesId, folderPath, label) => ipcRenderer.invoke(IPC.entitiesImportFolder, seriesId, folderPath, label),
+  setCastBatchStatus: (seriesId, batchId, status) => ipcRenderer.invoke(IPC.entitiesSetBatchStatus, seriesId, batchId, status),
+  toggleBatchItemStar: (seriesId, batchId, itemId, starred) => ipcRenderer.invoke(IPC.entitiesToggleBatchItemStar, seriesId, batchId, itemId, starred),
+  importAssetFile: (opts) => ipcRenderer.invoke(IPC.entitiesImportAsset, opts),
+  promoteAssetToLibrary: (opts) => ipcRenderer.invoke(IPC.entitiesPromoteAsset, opts),
+  recycleTakeToBroll: (seriesId, episodeId, nodeId, takeId, label, canvasId) => ipcRenderer.invoke(IPC.entitiesRecycleTakeToBroll, seriesId, episodeId, nodeId, takeId, label, canvasId),
+  findAssetUsages: (seriesId, relPath) => ipcRenderer.invoke(IPC.entitiesFindUsages, seriesId, relPath),
+  // curated model catalog
+  listCuratedModels: (query) => ipcRenderer.invoke(IPC.catalogListModels, query),
+  // providers
+  listProviders: () => ipcRenderer.invoke(IPC.providersList),
+  upsertProvider: (input) => ipcRenderer.invoke(IPC.providersUpsert, input),
+  deleteProvider: (providerId) => ipcRenderer.invoke(IPC.providersDelete, providerId),
+  probeProvider: (providerId, endpointId) => ipcRenderer.invoke(IPC.providersProbe, providerId, endpointId),
+  listProviderModels: (providerId, forceRefresh) => ipcRenderer.invoke(IPC.providersListModels, providerId, forceRefresh),
+  hotSwapEndpointUrl: (providerId, endpointId, newBaseUrl) => ipcRenderer.invoke(IPC.providersHotSwapEndpoint, providerId, endpointId, newBaseUrl),
+  exportColabNotebook: (destPath) => ipcRenderer.invoke(IPC.providersExportColabNotebook, destPath),
+  // colab-cli & plugin runner
+  colabDetect: () => ipcRenderer.invoke(IPC.colabDetect),
+  colabListSessions: () => ipcRenderer.invoke(IPC.colabListSessions),
+  colabStartSession: (opts) => ipcRenderer.invoke(IPC.colabStartSession, opts),
+  colabStopSession: (name) => ipcRenderer.invoke(IPC.colabStopSession, name),
+  colabStartComfyForward: (opts) => ipcRenderer.invoke(IPC.colabStartComfyForward, opts),
+  colabAttachWeb: (name) => ipcRenderer.invoke(IPC.colabAttachWeb, name),
+  colabStopForward: (name) => ipcRenderer.invoke(IPC.colabStopForward, name),
+  colabRunPluginNode: (seriesId, episodeId, nodeId, canvasId) => ipcRenderer.invoke(IPC.colabRunPluginNode, seriesId, episodeId, nodeId, canvasId),
+  interruptComfyEndpoint: (baseUrl) => ipcRenderer.invoke(IPC.computeInterruptComfy, baseUrl),
+  getColabPoolSnapshot: () => ipcRenderer.invoke(IPC.colabPoolSnapshot),
+  sweepIdleColabSessions: () => ipcRenderer.invoke(IPC.colabPoolSweep),
+  setColabPoolConfig: (opts) => ipcRenderer.invoke(IPC.colabPoolConfig, opts),
+  // orders & batch
+  listOrders: (filter) => ipcRenderer.invoke(IPC.ordersList, filter),
+  preflightShot: (seriesId, episodeId, nodeId, canvasId) => ipcRenderer.invoke(IPC.ordersPreflight, seriesId, episodeId, nodeId, canvasId),
+  runWorkflow: (seriesId, episodeId, opts) => ipcRenderer.invoke(IPC.ordersRunWorkflow, seriesId, episodeId, opts),
+  upgradeTakeTo8Step: (seriesId, episodeId, nodeId, takeId, canvasId) => ipcRenderer.invoke(IPC.ordersUpgradeTo8Step, seriesId, episodeId, nodeId, takeId, canvasId),
+  retryPollOrder: (orderId) => ipcRenderer.invoke(IPC.ordersRetryPoll, orderId),
+  cancelOrder: (orderId, cancelRemote) => ipcRenderer.invoke(IPC.ordersCancel, orderId, cancelRemote),
+  resumeProviderQueue: (providerId) => ipcRenderer.invoke(IPC.ordersResumeProvider, providerId),
+  exportBatchPackage: (seriesId, episodeId, opts) => ipcRenderer.invoke(IPC.ordersExportBatch, seriesId, episodeId, opts),
+  importBatchOutputs: (seriesId, batchId, outputDir) => ipcRenderer.invoke(IPC.ordersImportBatch, seriesId, batchId, outputDir),
+  getUsageSummary: (seriesId) => ipcRenderer.invoke(IPC.ordersUsageSummary, seriesId),
+  // media
+  getFfmpegStatus: () => ipcRenderer.invoke(IPC.mediaFfmpegStatus),
+  setFfmpegPaths: (opts) => ipcRenderer.invoke(IPC.mediaSetFfmpegPaths, opts),
+  downloadManagedFfmpeg: () => ipcRenderer.invoke(IPC.mediaDownloadFfmpeg),
+  probeMedia: (seriesId, relPath) => ipcRenderer.invoke(IPC.mediaProbe, seriesId, relPath),
+  previewShotBridge: (opts) => ipcRenderer.invoke(IPC.mediaPreviewShotBridge, opts),
+  prepareShotBridge: (opts, prompt) => ipcRenderer.invoke(IPC.mediaPrepareShotBridge, opts, prompt),
+  extractFrame: (opts) => ipcRenderer.invoke(IPC.mediaExtractFrame, opts),
+  extractAudioClip: (opts) => ipcRenderer.invoke(IPC.mediaExtractAudioClip, opts),
+  renderAnimatic: (seriesId, episodeId, subtitleMode, canvasId) => ipcRenderer.invoke(IPC.mediaRenderAnimatic, seriesId, episodeId, subtitleMode, canvasId),
+  renderQcSheet: (seriesId, episodeId, canvasId) => ipcRenderer.invoke(IPC.mediaRenderQcSheet, seriesId, episodeId, canvasId),
+  renderMaster: (seriesId, episodeId, opts) => ipcRenderer.invoke(IPC.mediaRenderMaster, seriesId, episodeId, opts),
+  // director & agent
   listAdapters: () => ipcRenderer.invoke(IPC.agentListAdapters),
   detectAgent: (req) => ipcRenderer.invoke(IPC.agentDetect, req),
-  getMcpStatus: () => ipcRenderer.invoke(IPC.mcpStatus),
   resolveInteraction: (req) => ipcRenderer.invoke(IPC.agentResolveInteraction, req),
-  onInteraction: (listener) => {
-    const wrapped = (_event: IpcRendererEvent, envelope: InteractionRequestEnvelope): void => {
-      listener(envelope);
-    };
-    ipcRenderer.on(IPC.agentInteraction, wrapped);
-    return () => {
-      ipcRenderer.removeListener(IPC.agentInteraction, wrapped);
-    };
-  },
+  chooseWriter:id=>ipcRenderer.invoke(IPC.chooseWriter,id),
+  switchDirectorRoute:(thread,route)=>ipcRenderer.invoke(IPC.directorRoute,thread,route),
+  correctDraft:(thread,seq,canvas,body)=>ipcRenderer.invoke(IPC.directorCorrect,thread,seq,canvas,body),
+  scriptDrafts:(s,e,c)=>ipcRenderer.invoke(IPC.directorScripts,s,e,c),
+  prepareStage:opts=>ipcRenderer.invoke(IPC.directorStage,opts),
+  logDirectorAction:(thread,prompt,result,nodeId)=>ipcRenderer.invoke(IPC.directorMessage,thread,prompt,result,nodeId),
+  listAgentInstances: () => ipcRenderer.invoke(IPC.directorListInstances),
+  upsertAgentInstance: (input) => ipcRenderer.invoke(IPC.directorUpsertInstance, input),
+  deleteAgentInstance: (instanceId) => ipcRenderer.invoke(IPC.directorDeleteInstance, instanceId),
+  detectAgentInstance: (instanceId) => ipcRenderer.invoke(IPC.directorDetectInstance, instanceId),
+  listAgentModels: (instanceId, passive) => ipcRenderer.invoke(IPC.directorListModels, instanceId, passive),
+  listDirectorThreads: (seriesId, episodeId) => ipcRenderer.invoke(IPC.directorListThreads, seriesId, episodeId),
+  createDirectorThread: (opts) => ipcRenderer.invoke(IPC.directorCreateThread, opts),
+  deleteDirectorThread: (threadId) => ipcRenderer.invoke(IPC.directorDeleteThread, threadId),
+  listDirectorEvents: (threadId, afterSeq, view) => ipcRenderer.invoke(IPC.directorListEvents, threadId, afterSeq, view),
+  getDirectorRunState: (threadId) => ipcRenderer.invoke(IPC.directorRunState, threadId),
+  startDirectorRun: (opts) => ipcRenderer.invoke(IPC.directorStartRun, opts),
+  interruptDirectorRun: (threadId) => ipcRenderer.invoke(IPC.directorInterruptRun, threadId),
+  resolveSpendApproval: (approvalId, approved, reason) => ipcRenderer.invoke(IPC.directorResolveSpendApproval, approvalId, approved, reason),
+  listSkills: () => ipcRenderer.invoke(IPC.directorListSkills),
+  // remake workbench
+  loadRemake: (seriesId, episodeId) => ipcRenderer.invoke(IPC.remakeLoad, seriesId, episodeId),
+  saveRemake: (seriesId, episodeId, doc) => ipcRenderer.invoke(IPC.remakeSave, seriesId, episodeId, doc),
+  detectRemakeCuts: (seriesId, episodeId, videoRelPath, threshold) => ipcRenderer.invoke(IPC.remakeDetectCuts, seriesId, episodeId, videoRelPath, threshold),
+  compileRemakeToCanvas: (seriesId, episodeId, canvasId) => ipcRenderer.invoke(IPC.remakeCompile, seriesId, episodeId, canvasId),
+  // interactive drama workbench
+  loadInteractiveStory: (seriesId, episodeId) => ipcRenderer.invoke(IPC.interactiveLoad, seriesId, episodeId),
+  saveInteractiveStory: (seriesId, episodeId, story) => ipcRenderer.invoke(IPC.interactiveSave, seriesId, episodeId, story),
+  validateInteractiveStory: (story) => ipcRenderer.invoke(IPC.interactiveValidate, story),
+  simulateInteractiveStory: (story, choiceIds) => ipcRenderer.invoke(IPC.interactiveSimulate, story, choiceIds),
+  exportInteractiveHtml: (seriesId, episodeId, outPath) => ipcRenderer.invoke(IPC.interactiveExportHtml, seriesId, episodeId, outPath),
+  exportInteractiveZip: (seriesId, episodeId, outPath) => ipcRenderer.invoke(IPC.interactiveExportZip, seriesId, episodeId, outPath),
+  // stage3d workbench
+  repairShot:(req,options)=>ipcRenderer.invoke(IPC.continuityRepair,req,options),
+  prepareRehearsal:req=>ipcRenderer.invoke(IPC.continuityRehearsal,req),
+  listShotReviews:(s,e,c)=>ipcRenderer.invoke(IPC.continuityList,s,e,c),
+  scanShot:(req,target)=>ipcRenderer.invoke(IPC.continuityScan,req,target),
+  decideShot:(req,target,decision,note)=>ipcRenderer.invoke(IPC.continuityDecide,req,target,decision,note),
+  captureReviewFrame:(req,fromPrevious)=>ipcRenderer.invoke(IPC.continuityCapture,req,fromPrevious),
+  publishDeskViews:opts=>ipcRenderer.invoke(IPC.deskPublish,opts),
+  localDirector:choose=>ipcRenderer.invoke(IPC.playEngine,choose),
+  directPlay:opts=>ipcRenderer.invoke(IPC.playDirect,opts),
+  frameBoard:q=>ipcRenderer.invoke(IPC.frameBoard,q),
+  generateStill:q=>ipcRenderer.invoke(IPC.frameGenerate,q),
+  stopStill:()=>ipcRenderer.invoke(IPC.frameStop),
+  receiveStills:(q,key)=>ipcRenderer.invoke(IPC.frameReceive,q,key),
+  selectStills:(q,list)=>ipcRenderer.invoke(IPC.frameSelect,q,list),
+  beginControl:args=>ipcRenderer.invoke(IPC.controlBegin,args),
+  writeControl:(id,key,pass)=>ipcRenderer.invoke(IPC.controlFrame,id,key,pass),
+  finishControl:id=>ipcRenderer.invoke(IPC.controlEnd,id),
+  stopControl:id=>ipcRenderer.invoke(IPC.controlCancel,id),
+  controlLibrary:(s,scene)=>ipcRenderer.invoke(IPC.controlLibrary,s,scene),
+  controlVersion:(s,id)=>ipcRenderer.invoke(IPC.controlVersion,s,id),
+  draftControl:scope=>ipcRenderer.invoke(IPC.controlDraft,scope),
+  inspectControl:req=>ipcRenderer.invoke(IPC.controlInspect,req),
+  useControl:(req,id)=>ipcRenderer.invoke(IPC.controlUse,req,id),
+  promoteControl:req=>ipcRenderer.invoke(IPC.controlPromote,req),
+  savePlayGLB:(opts,data)=>ipcRenderer.invoke(IPC.playSave,opts,data),
+  beginCameraMove:opts=>ipcRenderer.invoke(IPC.deskMoveStart,opts),
+  writeCameraFrame:(id,i,rgb,depth)=>ipcRenderer.invoke(IPC.deskMoveFrame,id,i,rgb,depth),
+  finishCameraMove:id=>ipcRenderer.invoke(IPC.deskMoveFinish,id),
+  cancelCameraMove:id=>ipcRenderer.invoke(IPC.deskMoveCancel,id),
+  importSetModel:(s,e,file)=>ipcRenderer.invoke(IPC.deskImport,s,e,file?webUtils.getPathForFile(file):undefined),
+  readSetPanorama:(s,path)=>ipcRenderer.invoke(IPC.deskReadPanorama,s,path),
+  readSetModel:(s,path)=>ipcRenderer.invoke(IPC.deskReadModel,s,path),
+  listSetModels:(s,e)=>ipcRenderer.invoke(IPC.deskModels,s,e),
+  modelerSupport:()=>ipcRenderer.invoke(IPC.deskSupport),
+  buildSetModel:(s,e,options)=>ipcRenderer.invoke(IPC.deskBuild,s,e,options),
+  listStage3DScenes: (s,e) => ipcRenderer.invoke(IPC.stage3dList,s,e),
+  loadStage3DScene: (seriesId, episodeId, sceneId) => ipcRenderer.invoke(IPC.stage3dLoad, seriesId, episodeId, sceneId),
+  saveStage3DScene: (seriesId, episodeId, scene) => ipcRenderer.invoke(IPC.stage3dSave, seriesId, episodeId, scene),
+  saveStage3DSnapshot: (opts) => ipcRenderer.invoke(IPC.stage3dSnapshot, opts),
+  probeSculta: () => ipcRenderer.invoke(IPC.stage3dProbeSculta),
+  // push events
+  onCanvasUpdated: (listener) => subscribe(IPC.evCanvasUpdated, listener),
+  onColabSessionUpdated: (listener) => subscribe(IPC.evColabSessionUpdated, listener),
+  onInteraction: (listener) => subscribe(IPC.agentInteraction, listener),
+  onOrdersUpdated: (listener) => subscribe(IPC.evOrdersUpdated, listener),
+  onQueuePaused: (listener) => subscribe(IPC.evQueuePaused, listener),
+  onPoolIdle: (listener) => subscribe(IPC.evPoolIdle, listener),
+  onMediaProgress: (listener) => subscribe(IPC.evMediaProgress, listener),
+  onDirectorEvent: (listener) => subscribe(IPC.evDirectorEvent, listener),
+  onDirectorRunStatus: (listener) => subscribe(IPC.evDirectorRunStatus, listener),
+  onDirectorSpendApproval: (listener) => subscribe(IPC.evDirectorSpendApproval, listener),
+  onComfyPreview: (listener) => subscribe(IPC.evComfyPreview, listener),
 };
 
 contextBridge.exposeInMainWorld('videoflow', api);

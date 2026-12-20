@@ -1,0 +1,4 @@
+@echo off
+setlocal
+set "ELECTRON_RUN_AS_NODE=1"
+"%VF_ELECTRON_EXECUTABLE%" "%VF_CODEX_RELAY%" %*

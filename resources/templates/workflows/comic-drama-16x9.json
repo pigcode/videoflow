@@ -1,0 +1,86 @@
+{
+  "id": "comic-drama-16x9",
+  "name": "漫剧分镜流 (16:9)",
+  "description": "16:9 横屏漫剧双镜连贯分镜工作流：单份分镜脚本驱动两张动漫关键帧与两段图生视频，最终汇入剪辑器合成。",
+  "category": "动漫游戏",
+  "aspectRatio": "16:9",
+  "nodes": [
+    {
+      "id": "script-ep",
+      "kind": "Script",
+      "title": "漫剧分镜脚本",
+      "position": { "x": 60, "y": 210 },
+      "prompt": "规划一组 2 镜连贯的 16:9 赛璐璐国漫分镜：镜头 01 为黄昏天台定场远景，镜头 02 切至少年回头特写。",
+      "textContent": "【镜 01｜4s】大远景：夕阳染红的高中教学楼天台，少年背影立于护栏边，微风吹动白色校服衬衫。\n【镜 02｜5s】特写：少年缓缓转身，逆光勾勒发丝金边，目光坚定望向镜头前方。"
+    },
+    {
+      "id": "img-shot-1",
+      "kind": "Image",
+      "title": "分镜 01：远景定场原画",
+      "position": { "x": 420, "y": 80 },
+      "prompt": "横屏 16:9 剧场版动画原画风格，日落橙紫云霞，校园天台铁丝网护栏，黑发少年背影，清晰赛璐璐线条，层次丰富的体积光与飘动衣角。"
+    },
+    {
+      "id": "img-shot-2",
+      "kind": "Image",
+      "title": "分镜 02：人物情绪特写",
+      "position": { "x": 420, "y": 350 },
+      "prompt": "横屏 16:9 剧场版动画特写，同一名黑发少年在夕阳逆光下回眸，暖金色轮廓光，细腻眼神高光，柔和虚化的橙红色天空背景，赛璐璐上色统一。"
+    },
+    {
+      "id": "vid-shot-1",
+      "kind": "Video",
+      "title": "镜头 01：推镜动态视频",
+      "position": { "x": 790, "y": 80 },
+      "prompt": "镜头从天台远景平稳前推，晚风吹动少年衬衫与发丝，远方云层缓慢流动，保持赛璐璐动画线条清晰不闪烁。",
+      "video": {
+        "mode": "I2v",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": false,
+        "steps": 4,
+        "seed": 2001,
+        "fps": 24,
+        "lengthFrames": 96,
+        "width": 1344,
+        "height": 768,
+        "durationSec": 4
+      }
+    },
+    {
+      "id": "vid-shot-2",
+      "kind": "Video",
+      "title": "镜头 02：特写动态视频",
+      "position": { "x": 790, "y": 350 },
+      "prompt": "少年由半侧面缓慢转头直视镜头，眨眼一次并微扬嘴角，逆光发丝随风轻拂，镜头轻微晃动营造呼吸感。",
+      "video": {
+        "mode": "I2v",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": false,
+        "steps": 4,
+        "seed": 2002,
+        "fps": 24,
+        "lengthFrames": 120,
+        "width": 1344,
+        "height": 768,
+        "durationSec": 5
+      }
+    },
+    {
+      "id": "editor-cut",
+      "kind": "Editor",
+      "title": "漫剧成片剪辑",
+      "position": { "x": 1160, "y": 210 },
+      "prompt": ""
+    }
+  ],
+  "edges": [
+    { "fromNodeId": "script-ep", "fromChannel": "Text", "toNodeId": "img-shot-1", "toChannel": "Text" },
+    { "fromNodeId": "script-ep", "fromChannel": "Text", "toNodeId": "img-shot-2", "toChannel": "Text" },
+    { "fromNodeId": "img-shot-1", "fromChannel": "Image", "toNodeId": "vid-shot-1", "toChannel": "Image" },
+    { "fromNodeId": "img-shot-2", "fromChannel": "Image", "toNodeId": "vid-shot-2", "toChannel": "Image" },
+    { "fromNodeId": "vid-shot-1", "fromChannel": "Video", "toNodeId": "editor-cut", "toChannel": "Video" },
+    { "fromNodeId": "vid-shot-2", "fromChannel": "Video", "toNodeId": "editor-cut", "toChannel": "Video" }
+  ]
+}

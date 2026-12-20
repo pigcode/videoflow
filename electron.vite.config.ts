@@ -16,6 +16,8 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           'agent-worker': resolve(__dirname, 'src/agent-worker/index.ts'),
+          'continuity-worker': resolve(__dirname, 'src/main/continuity/worker.ts'),
+          'codex-relay': resolve(__dirname, 'src/main/director/codex-relay.ts'),
         },
         external: ['@pigcode/agent-native', 'better-sqlite3'],
       },

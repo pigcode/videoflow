@@ -3,6 +3,7 @@ allowBuilds:
   electron: true
   esbuild: true
   electron-winstaller: false
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@pigcode/agent-native-darwin-arm64@0.1.0'
   - '@pigcode/agent-native-darwin-x64@0.1.0'

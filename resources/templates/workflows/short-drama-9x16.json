@@ -1,0 +1,95 @@
+{
+  "id": "short-drama-9x16",
+  "name": "竖屏短剧标准流 (9:16)",
+  "description": "面向 9:16 竖屏短剧的三阶段标准制作画布：脚本策划、关键帧与配音生成、Ref2VA 音画同出镜头与母版剪辑。",
+  "category": "短剧漫剧",
+  "aspectRatio": "9:16",
+  "nodes": [
+    {
+      "id": "frame-script",
+      "kind": "Frame",
+      "title": "01 脚本策划",
+      "position": { "x": 40, "y": 40 },
+      "prompt": "",
+      "frame": { "width": 360, "height": 340, "color": "#3b82f6" }
+    },
+    {
+      "id": "frame-assets",
+      "kind": "Frame",
+      "title": "02 关键帧与声线",
+      "position": { "x": 440, "y": 40 },
+      "prompt": "",
+      "frame": { "width": 360, "height": 540, "color": "#8b5cf6" }
+    },
+    {
+      "id": "frame-render",
+      "kind": "Frame",
+      "title": "03 视频生成与成片",
+      "position": { "x": 840, "y": 40 },
+      "prompt": "",
+      "frame": { "width": 740, "height": 360, "color": "#10b981" }
+    },
+    {
+      "id": "script-hook",
+      "groupId": "frame-script",
+      "kind": "Script",
+      "title": "第 1 镜：前 3 秒钩子剧本",
+      "position": { "x": 70, "y": 110 },
+      "prompt": "撰写一段 5 秒强冲突竖屏短剧开场镜头：雨夜宴会厅门外，女主林晚握着退婚协议抬头直视镜头，说出反转台词。",
+      "textContent": "【场景】雨夜酒店廊下 / 9:16 竖屏\n【时长】5 秒（120 帧）\n【动作】近景缓慢推进，雨丝逆光划过，林晚抬眸冷笑。\n【台词】「三年前你撕掉的，可不止一纸婚约。」"
+    },
+    {
+      "id": "img-keyframe",
+      "groupId": "frame-assets",
+      "kind": "Image",
+      "title": "第 1 镜：首帧定妆图",
+      "position": { "x": 470, "y": 110 },
+      "prompt": "竖屏 9:16 电影质感近景，年轻女性林晚身穿深黑色风衣站在雨夜奢华酒店走廊下，暖色壁灯与冷蓝雨夜形成冷暖对比，眼神冷静锐利，手持白色信封，浅景深，写实肤质。"
+    },
+    {
+      "id": "audio-dialogue",
+      "groupId": "frame-assets",
+      "kind": "Audio",
+      "title": "第 1 镜：主角对白配音",
+      "position": { "x": 470, "y": 350 },
+      "prompt": "三年前你撕掉的，可不止一纸婚约。"
+    },
+    {
+      "id": "vid-shot-1",
+      "groupId": "frame-render",
+      "kind": "Video",
+      "title": "第 1 镜：Ref2VA 音画视频",
+      "position": { "x": 870, "y": 120 },
+      "prompt": "基于 <Picture 1> 的角色形象与 <Audio 1> 的声线，镜头从胸部近景缓慢推至面部特写；雨夜背景灯光柔和散景，林晚微微抬头看向镜头冷静说出对白，眼神克制有力。",
+      "video": {
+        "mode": "Ref2va",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": true,
+        "steps": 4,
+        "seed": 1001,
+        "fps": 24,
+        "lengthFrames": 120,
+        "width": 768,
+        "height": 1344,
+        "durationSec": 5
+      }
+    },
+    {
+      "id": "editor-master",
+      "groupId": "frame-render",
+      "kind": "Editor",
+      "title": "母版合成与字幕输出",
+      "position": { "x": 1240, "y": 120 },
+      "prompt": ""
+    }
+  ],
+  "edges": [
+    { "fromNodeId": "script-hook", "fromChannel": "Text", "toNodeId": "img-keyframe", "toChannel": "Text" },
+    { "fromNodeId": "script-hook", "fromChannel": "Text", "toNodeId": "audio-dialogue", "toChannel": "Text" },
+    { "fromNodeId": "script-hook", "fromChannel": "Text", "toNodeId": "vid-shot-1", "toChannel": "Text" },
+    { "fromNodeId": "img-keyframe", "fromChannel": "Image", "toNodeId": "vid-shot-1", "toChannel": "Image" },
+    { "fromNodeId": "audio-dialogue", "fromChannel": "Audio", "toNodeId": "vid-shot-1", "toChannel": "Audio" },
+    { "fromNodeId": "vid-shot-1", "fromChannel": "Video", "toNodeId": "editor-master", "toChannel": "Video" }
+  ]
+}

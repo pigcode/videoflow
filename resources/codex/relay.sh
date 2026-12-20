@@ -1,0 +1,3 @@
+#!/bin/sh
+export ELECTRON_RUN_AS_NODE=1
+exec "$VF_ELECTRON_EXECUTABLE" "$VF_CODEX_RELAY" "$@"

@@ -1,5 +1,6 @@
 appId: com.pigcode.videoflow
 productName: VideoFlow
+icon: build/icon.png
 copyright: Copyright © 2026 pigcode
 npmRebuild: true
 asar: true
@@ -10,9 +11,17 @@ directories:
   buildResources: build
 files:
   - out/**/*
-  - resources/**/*
   - package.json
   - LICENSE
+  # Local inspection runs in a Node worker with the standard WASM binary.
+  - '!node_modules/onnxruntime-web/lib/**'
+  - '!node_modules/onnxruntime-web/dist/*.map'
+  - '!node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{asyncify,jsep,jspi}.*'
+  - '!node_modules/onnxruntime-web/dist/ort.{all,bundle,min,wasm,webgl,webgpu}.*'
+  - '!node_modules/onnxruntime-web/dist/ort.{js,mjs}'
+extraResources:
+  - from: resources
+    to: resources
 mac:
   category: public.app-category.video
   target:

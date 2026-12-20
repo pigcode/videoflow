@@ -10,3 +10,6 @@ coverage/
 *.db-wal
 *.db-shm
 *.node
+
+# Local CLI state and session history
+.omc/

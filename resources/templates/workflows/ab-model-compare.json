@@ -1,0 +1,72 @@
+{
+  "id": "ab-model-compare",
+  "name": "双模型 A/B 对比流 (16:9)",
+  "description": "固定同一段提示词与参考首帧，并行路由至两个视频分支（A / B），用于公平对比不同模型、步数或随机种子的画质与运镜表现。",
+  "category": "通用技能",
+  "aspectRatio": "16:9",
+  "nodes": [
+    {
+      "id": "text-prompt",
+      "kind": "Text",
+      "title": "共享视频提示词",
+      "position": { "x": 60, "y": 100 },
+      "prompt": "低机位缓慢环绕推进，清晨海面薄雾缭绕，一艘木质帆船迎着微光驶过平静水面，浪花细腻自然，电影胶片质感。",
+      "textContent": "低机位缓慢环绕推进，清晨海面薄雾缭绕，一艘木质帆船迎着微光驶过平静水面，浪花细腻自然，电影胶片质感。"
+    },
+    {
+      "id": "img-ref",
+      "kind": "Image",
+      "title": "共享参考首帧",
+      "position": { "x": 60, "y": 350 },
+      "prompt": "横屏 16:9 电影摄影静帧，拂晓微蓝与淡金色海面，薄雾中的复古白色帆船位于三分线右侧，柔和自然晨光，高动态范围。"
+    },
+    {
+      "id": "vid-branch-a",
+      "kind": "Video",
+      "title": "方案 A：快速粗抽（4 步）",
+      "position": { "x": 480, "y": 90 },
+      "prompt": "低机位缓慢环绕推进，清晨海面薄雾缭绕，一艘木质帆船迎着微光驶过平静水面，浪花细腻自然，电影胶片质感。",
+      "abBranchLabel": "A",
+      "video": {
+        "mode": "I2v",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": false,
+        "steps": 4,
+        "seed": 4201,
+        "fps": 24,
+        "lengthFrames": 120,
+        "width": 1344,
+        "height": 768,
+        "durationSec": 5
+      }
+    },
+    {
+      "id": "vid-branch-b",
+      "kind": "Video",
+      "title": "方案 B：精修对比（8 步 / 异构模型）",
+      "position": { "x": 480, "y": 360 },
+      "prompt": "低机位缓慢环绕推进，清晨海面薄雾缭绕，一艘木质帆船迎着微光驶过平静水面，浪花细腻自然，电影胶片质感。",
+      "abBranchLabel": "B",
+      "video": {
+        "mode": "I2v",
+        "refImages": [],
+        "refAudios": [],
+        "nativeAudio": false,
+        "steps": 8,
+        "seed": 4201,
+        "fps": 24,
+        "lengthFrames": 120,
+        "width": 1344,
+        "height": 768,
+        "durationSec": 5
+      }
+    }
+  ],
+  "edges": [
+    { "fromNodeId": "text-prompt", "fromChannel": "Text", "toNodeId": "vid-branch-a", "toChannel": "Text" },
+    { "fromNodeId": "text-prompt", "fromChannel": "Text", "toNodeId": "vid-branch-b", "toChannel": "Text" },
+    { "fromNodeId": "img-ref", "fromChannel": "Image", "toNodeId": "vid-branch-a", "toChannel": "Image" },
+    { "fromNodeId": "img-ref", "fromChannel": "Image", "toNodeId": "vid-branch-b", "toChannel": "Image" }
+  ]
+}
