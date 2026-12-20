@@ -1,3 +1,6 @@
+import {visitSchema} from '@shared/space/types';
+import {stageForFloor,spaceTake,auditWalk} from '@shared/space/take';
+import {readFloor,verifyBinding} from '../space/library';
 import { join } from 'node:path';
 import { loadStage3DScene } from '../stage3d/service';
 import { directScript, validatePerformance } from '@shared/acting/score';
@@ -13,6 +16,7 @@ import type { TurnBinding } from './server';
 
 const id = z.string().trim().min(1).max(256);
 export const stagingOperations = [
+  'spaceStage',
   'dialogueStage',
   'buildStage',
   'stageShot',
@@ -20,6 +24,8 @@ export const stagingOperations = [
   'directPerformance',
 ] as const;
 const operation = z.discriminatedUnion('type', [
+  z.object({type:z.literal('spaceStage'),spaceId:id,version:z.number().int().positive(),seconds:z.number().min(7).max(90).optional(),
+    visit:visitSchema.optional(),script:z.string().min(1).max(16000).optional(),scriptNodeId:id.optional()}).strict(),
   z
     .object({
       type: z.literal('directPerformance'),
@@ -62,6 +68,9 @@ export async function readDirection(store: StudioStore, binding: TurnBinding, id
   );
   return {
     title: scene.title,
+    ...(scene.space&&{lockedSpace:{id:scene.space.floor.id,version:scene.space.floor.version,signature:scene.space.floor.signature,
+      seats:scene.space.floor.seats.map(({id,owner,x,z,yaw})=>({id,owner,x,z,yaw})),arrival:scene.space.visit,trajectory:scene.space.route,
+      check:scene.performance?auditWalk(scene,scene.performance):undefined}}),
     cast: scene.actors
       .filter((a) => a.kind === 'character' && !a.hidden)
       .map(({ id, name, pos, rot, pose, rig }) => ({
@@ -105,6 +114,25 @@ export async function proposeStaging(
   const op = parsed.data;
   const { seriesId: s, episodeId: e, canvasId: c } = binding;
   const canvas = await store.getCanvas(s, e, c);
+  if(op.type==='spaceStage'){
+    const f=await readFloor(store.requireSeriesRoot(s),op.spaceId,op.version);
+    const origin=op.scriptNodeId?canvas.nodes.find(n=>n.id===op.scriptNodeId&&['Text','Script'].includes(n.kind)):undefined;
+    if(op.scriptNodeId&&!origin)throw Error('源稿不存在');
+    const script=(origin?.textContent||origin?.prompt||op.script||'').trim();
+    if(op.visit&&!script)throw Error('排演需要提供剧本');
+    const sceneId='take-'+uuidv7();
+    const scene=op.visit?spaceTake(f,op.visit,script,op.seconds??12,sceneId,'play-'+uuidv7(),'AI 导演','对话模型'):stageForFloor(f,sceneId);
+    verifyBinding(scene);
+    if(scene.performance){
+      const issues=validatePerformance(scene,scene.performance);
+      if(issues.length)throw Error(issues.join('，'));
+    }
+    const nodeId='stage-'+uuidv7().slice(-12);
+    const ops:CanvasMutationOp[]=[{type:'addNode',node:{kind:'Stage3D',id:nodeId,title:scene.title,position:positionForNewNode(canvas,{x:416,y:90},430,426),
+      stage3d:{role:'desk',sceneId,cameraId:scene.activeCameraId,cameras:scene.cameras?.length,cast:scene.actors.filter(a=>a.kind==='character').length,setLabel:'工位锁定 · V'+f.version}}}];
+    if(origin)ops.push({type:'addEdge',edge:{fromNodeId:origin.id,toNodeId:nodeId,fromChannel:'Text',toChannel:'Text'}});
+    return {newScene:scene,ops,result:{stageNodeId:nodeId,sceneId}};
+  }
   if (op.type === 'dialogueStage' || op.type === 'buildStage') {
     const { entities } = await store.getSeriesDetail(s);
     const names =
@@ -179,6 +207,7 @@ export async function proposeStaging(
       join(store.requireSeriesRoot(s), 'episodes', e),
       parent.stage3d.sceneId,
     );
+    if(source.space&&!op.actions)throw Error('固定空间请通过 spaceStage 的 visit 编排，避免重新生成工位。');
     const score = directScript(source, script, {
       actions: op.actions,
       seconds: op.seconds,

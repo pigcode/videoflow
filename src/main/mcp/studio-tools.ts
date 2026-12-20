@@ -16,6 +16,8 @@ import { uuidv7 } from '@shared/ids';
 import type { VideoFlowDb } from '../db';
 import { extractAudioClip, extractFrame, frameFileName, probeMedia, type SubtitlePngRenderer } from '../media/ffmpeg';
 import { exportEpisodeMedia } from '../media/episode-export';
+import {writerOnly,type Route} from '@shared/director-choice';
+import {spaceLibrary} from '../space/library';
 import { exportBatchPackage, importBatchOutputs } from '../orders/batch';
 import type { OrderManager } from '../orders/manager';
 import type { ProviderRegistry } from '../providers/registry';
@@ -34,6 +36,7 @@ export interface StudioToolsDeps {
   getTurnSpend: (bindingKey: string) => { cu: number; usd: number };
   addTurnSpend: (bindingKey: string, cu: number, usd: number) => void;
   getRunIdForBinding?: (binding: TurnBinding) => string;
+  offerImage?:(binding:TurnBinding,request:{nodeId:string;route:Route;sources:string[];agent:string})=>void;
   onMutated?: (seriesId: string, episodeId: string, kind: 'canvas' | 'entities') => void;
 }
 
@@ -133,6 +136,9 @@ export function registerStudioTools(server: LocalMcpServer, deps: StudioToolsDep
         episode: { id: episode.id, title: episode.title, episodeNumber: episode.episodeNumber },
         canvasId: canvas.id,
         selectedNodeIds: binding.selectedNodeIds,
+        imageAgents:db.listAgentInstances().filter(a=>a.enabled&&!writerOnly(a.adapterId)).map(a=>({providerId:'agent:'+a.instanceId,label:a.label})),
+        spaces:(await spaceLibrary(store.requireSeriesRoot(binding.seriesId))).slice(0,12).map(f=>({spaceId:f.id,version:f.version,title:f.survey.title,
+         locked:true,aisle:f.survey.aisle,window:f.survey.window,seats:f.seats.map(a=>[a.id,a.owner,a.x,a.z])})),
         nodes: canvas.nodes.slice(offset, offset + limit).map((n) => ({
           id: n.id,
           kind: n.kind,
@@ -504,7 +510,7 @@ export function registerStudioTools(server: LocalMcpServer, deps: StudioToolsDep
   // 8. studio_run
   server.registerTool({
     name: 'studio_run',
-    description: '提交生成任务，受预算和审批保护。默认异步，wait=true 最多等待 10 秒并返回 jobs 状态',
+    description: '生成受预算和审批保护。wait=true 最多等待10秒。单图片可用 imageAgents 的 providerId 提议出图，等用户确认',
     inputSchema: {
       type: 'object',
       properties: {
@@ -545,6 +551,25 @@ export function registerStudioTools(server: LocalMcpServer, deps: StudioToolsDep
         }
       };
       checkBudget(0, 0);
+      if(!all&&nodeIds?.length===1){
+         const doc=await store.getCanvas(binding.seriesId,binding.episodeId,binding.canvasId);
+         const image=doc.nodes.find(n=>n.id===nodeIds[0]&&n.kind==='Image');
+         const preset=db.getSetting<{providerId:string;modelId?:string}>('media.default.Image');
+         const selected=typeof args.providerId==='string'?args.providerId:image?.compute?.providerId||preset?.providerId;
+         if(image&&selected?.startsWith('agent:')){
+           const agent=db.getAgentInstance(selected.slice(6));
+           if(!agent?.enabled||writerOnly(agent.adapterId)||!deps.offerImage)throw Error('未配置可用的生图 Agent');
+           if(Number(args.count??1)!==1)throw Error('Agent 任务逐张确认，请指定 count=1');
+           const modelId=(image.compute?.providerId===selected?image.compute.modelId:undefined)||
+             (preset?.providerId===selected?preset.modelId:undefined)||agent.config.defaultModelId;
+           const sources=doc.edges.filter(e=>e.toNodeId===image.id&&e.fromChannel==='Image').map(e=>e.fromNodeId);
+           if(!sources.length&&image.outputPath)sources.push(image.id);
+           if(!server.isActiveBinding(binding))throw Error('本轮导演已结束');
+           deps.offerImage(binding,{nodeId:image.id,agent:agent.label,sources,route:{instanceId:agent.instanceId,
+             modelId:modelId==='@default'?agent.config.defaultModelId:modelId}});
+           return {status:'awaiting_user_confirmation',nodeId:image.id,providerId:selected,message:'已显示用户确认入口。此图尚未生成，请结束本轮，不要轮询或重复提交。'};
+         }
+      }
       let reservedCu = 0;
       let reservedUsd = 0;
       try {

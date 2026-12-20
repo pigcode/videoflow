@@ -106,6 +106,7 @@ function plant(root: T.Group) {
 // Widen shadow coverage at the actor scale and add a material pass to the
 // modular meeting-room kit only. Bespoke environments retain their own meshes.
 export function dressRoom(world: DeskWorld, s: Stage3DScene, props: T.Group) {
+  if(s.space)return;
   const lookup = (id: string) => s.actors.find((a) => a.id === id && !a.hidden && !a.shape);
   for (const o of world.scene.children.flatMap((c) => c.children)) {
     if (o instanceof T.DirectionalLight && o.castShadow) {

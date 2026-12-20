@@ -10,7 +10,7 @@ const PROJECT_DIRS = new Set(['episodes', 'library', 'batches']);
 const MEDIA_FILE =
   /\.(?:mp4|mov|webm|m4v|glb|gltf|obj|sculta|svg|png|jpg|jpeg|gif|webp|wav|mp3|ogg|flac|aac|m4a|srt|vtt|ass)$/i;
 const PROJECT_JSON =
-  /^(?:series\.json|library\/(?:entities\.json|templates\/[^/]+\.json)|episodes\/[^/]+\/(?:episode\.json|screenplays\/draft-[a-f0-9-]+\.json|canvases\/[^/]+\.canvas\.json|interactive\.json|remake\.json|stage3d\/[^/]+\.json|assets\/assets-index\.json)|batches\/[^/]+\/(?:manifest|batch_jobs|part\d+|workflows\/[^/]+)\.json)$/;
+  /^(?:series\.json|library\/(?:entities\.json|spaces\/space-[0-9a-f-]+-v\d+\.json|templates\/[^/]+\.json)|episodes\/[^/]+\/(?:episode\.json|screenplays\/draft-[a-f0-9-]+\.json|canvases\/[^/]+\.canvas\.json|interactive\.json|remake\.json|stage3d\/[^/]+\.json|assets\/assets-index\.json)|batches\/[^/]+\/(?:manifest|batch_jobs|part\d+|workflows\/[^/]+)\.json)$/;
 const CONTROL_JSON = /^(?:library\/performance\/(?:versions|accepted)\/control-[\da-zA-Z_-]+\.json|episodes\/[^/]+\/assets\/controls\/control-[0-9a-f-]+\/(?:(?:scene|weights|control)|(?:workflows|checks|tracks|experiments|repairs)\/S\d+(?:_[a-z]+)?|keyframes\/still-[0-9a-f-]+|reviews\/take-[0-9a-f-]+\/review)\.json)$/;
 const CONTROL_EDL = /^episodes\/[^/]+\/assets\/controls\/control-[0-9a-f-]+\/edit\.csv$/;
 const PRIVATE_FIELD =

@@ -50,6 +50,7 @@ export interface StageProps {
   onSwitchScene?: (id: string) => void;
   onArrange?: (id?: string) => void;
   onReview?: (nodeId:string)=>void;
+  onSpace?:(floorId?:string,version?:number,script?:string,seconds?:number)=>void;
   entities?: StoryEntity[];
   onClose?: () => void;
   onNotify?: (msg: string) => void;
@@ -146,6 +147,15 @@ export function useDesk(opts: StageProps) {
     };
   }, [s, e, opts.sceneId, aspect]);
   const change = useCallback((next: Stage3DScene, key?: string) => {
+    const prev=latest.current;
+    if(prev.space){
+      for(const a of prev.actors.filter(a=>a.fixture||a.seatId)){
+        const actual=next.actors.find(b=>b.id===a.id);
+        if(!next.space||!actual||JSON.stringify([a.pos,a.rot,a.scale,a.seatId,a.hidden,a.name,a.entityId,a.pose,a.fixture,a.color])!==JSON.stringify([actual.pos,actual.rot,actual.scale,actual.seatId,actual.hidden,actual.name,actual.entityId,actual.pose,actual.fixture,actual.color])){
+          note('工位和家具已经锁定，请用表演动作走位，或从「空间与工位」编辑副本。');return;
+        }
+      }
+    }
     dispatch({ type: 'edit', scene: next, key, time: Date.now() });
     setDirty(true);
   }, []);

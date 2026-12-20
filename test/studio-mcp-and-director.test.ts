@@ -405,6 +405,9 @@ it('导演仅能看到绑定画布，所有模态的订单按实际入队预估�
   let approvals = 0;
   let total = 0;
   let onApproval = async () => ({ approved: false });
+  const imageOffers:unknown[]=[];
+  db.upsertAgentInstance({instanceId:'native-camera',adapterId:'codex',label:'画师',enabled:true,isDefault:false,
+    secretRef:null,config:{defaultModelId:'example'},updatedAt:Date.now()});
   registerStudioTools(server, {
     db,
     store,
@@ -415,6 +418,7 @@ it('导演仅能看到绑定画布，所有模态的订单按实际入队预估�
     },
     getAdaptersCount: async () => 7,
     getSubtitleRenderer: () => undefined,
+    offerImage:(_binding,data)=>imageOffers.push(data),
     requestSpendApproval: async () => {
       approvals++;
       return onApproval();
@@ -453,6 +457,14 @@ it('导演仅能看到绑定画布，所有模态的订单按实际入队预估�
   expect(await edit([{ type:'bridgeShots', nodeId:'img', lengthFrames:24 }])).toContain('lengthFrames');
   expect(await edit([{ type:'bridgeShots', nodeId:'img' }, {type:'deleteNode',nodeId:'img'}])).toContain('单独');
   expect((await store.getCanvas(seriesId,episodeId,sub.id)).revision).toBe(original.revision);
+  const imageRequest={nodeIds:['img'],providerId:'agent:native-camera'};
+  expect(await invoke('studio_get_context',{})).toContain('agent:native-camera');
+  expect(await invoke('studio_run',{...imageRequest,count:2})).toContain('逐张确认');
+  expect(imageOffers).toHaveLength(0);
+  expect(JSON.parse(await invoke('studio_run',imageRequest))).toMatchObject({status:'awaiting_user_confirmation',nodeId:'img'});
+  expect(imageOffers).toEqual([{nodeId:'img',agent:'画师',route:{instanceId:'native-camera',modelId:'example'},sources:[]}]);
+  expect(approvals).toBe(0);
+  expect(db.listOrders()).toHaveLength(0);
   // Two gpt-image-1 calls at 0.04 each exceed 0.05, a single one requires approval.
   expect(await invoke('studio_run', { all: true, count: 2 })).toContain('预算');
   expect(approvals).toBe(0);

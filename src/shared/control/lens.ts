@@ -1,8 +1,8 @@
-import { cameraList, type Stage3DCamera, type Stage3DScene, type Vec3 } from '@shared/staging';
-import { add3, findCue, mix3, ramp, yawed, type TableSample } from '@shared/acting/step';
+import { cameraList,projectStagePoint,type CameraPreset, type Stage3DCamera, type Stage3DScene, type Vec3 } from '@shared/staging';
+import { add3, castAt, findCue, mix3, ramp, yawed, type TableSample } from '@shared/acting/step';
 import { endOf, type Score } from '@shared/acting/types';
 
-export type Take = Stage3DCamera & { name: string; up?: Vec3 };
+export type Take = Stage3DCamera & { name: string; up?: Vec3; officeRange?:number };
 export function masterShot(scene: Stage3DScene, q: TableSample | null): Take {
   if (!q) return { ...scene.camera, name: '当前机位' };
   const front = q.rotation + (Math.cos(q.rotation) < 0 ? Math.PI : 0);
@@ -13,6 +13,31 @@ export function masterShot(scene: Stage3DScene, q: TableSample | null): Take {
     fov: 32,
   };
 }
+// Portrait coverage is a change of lens / dolly, never a crop that relocates actors.
+// Use a fixed set of marks so the focal length will not breathe mid-shot.
+function frameOffice(cam:CameraPreset,scene:Stage3DScene,aspect:number):CameraPreset{
+ if(!scene.space?.visit||aspect>=1.35)return cam;
+ const widthGuard = aspect<.8?.875:.928;
+ if(cam.id==='walk')return {...cam,fov:Math.max(cam.fov,aspect<.8?53:47)};
+ if(cam.id==='host'||cam.id==='visitor')return {...cam,fov:Math.max(45,cam.fov)};
+ if(!['wide','pair'].includes(cam.id))return cam;
+ const roles=scene.actors.filter(a=>a.kind==='character'&&!a.hidden);
+ const marks:Vec3[]=[];
+ for(const a of roles){
+   const pos=cam.id==='pair'&&a.seatId===scene.space.visit.from?scene.space.route?.at(-1)??a.pos:a.pos;
+   marks.push([pos[0],1.33,pos[2]]);
+   if(cam.id==='wide'&&a.seatId===scene.space.visit.from&&scene.space.route?.[1])marks.push(scene.space.route[1]);
+ }
+ const candidate={...cam,pos:[...cam.pos] as Vec3,fov:Math.max(cam.fov,cam.id==='wide'?60:52)};
+ const dx=cam.pos[0]-cam.target[0],dz=cam.pos[2]-cam.target[2],len=Math.hypot(dx,dz)||1;
+ for(let k=0;k<60;k++){
+   if(marks.every(m=>{const p=projectStagePoint(candidate,m,aspect*1000,1000);
+      return p.visible&&p.x>=1-widthGuard&&p.x<=widthGuard}))break;
+   if(candidate.fov<73)candidate.fov+=1;
+   else candidate.pos=add3(candidate.pos,[.13*dx/len,0,.13*dz/len]);
+ }
+ return candidate
+}
 export function takeAt(
   scene: Stage3DScene,
   score: Score,
@@ -22,8 +47,17 @@ export function takeAt(
 ): Take {
   if (score.cuts.length) {
     const cut = score.cuts.filter((k) => k.start <= t).sort((a, b) => b.start - a.start)[0];
-    const cam = cameraList(scene).find((c) => c.id === cut?.cameraId);
-    if (cam) return { ...cam, name: cut.label || cam.name };
+    const fixed = cameraList(scene).find((c) => c.id === cut?.cameraId);
+    const cam=fixed&&frameOffice(fixed,scene,aspect);
+    if(cam?.id==='walk'&&scene.space?.visit){
+      const person=scene.actors.find(a=>a.kind==='character'&&a.seatId===scene.space?.visit?.from);
+      if(person){
+       const p=castAt(scene,score,person,t).pos;
+       const translation:Vec3=[p[0]-cam.target[0],0,p[2]-cam.target[2]];
+       return {...cam,name:cut.label||cam.name,pos:add3(cam.pos,translation),target:add3(cam.target,translation),officeRange:Math.min(16,scene.space.floor.survey.length)};
+      }
+    }
+    if (cam) return { ...cam, name: cut.label || cam.name,...(scene.space?{officeRange:['host','visitor'].includes(cam.id)?8:Math.min(30,scene.space.floor.survey.length+2)}:{}) };
   }
   if (!q || score.cuts.length) return { ...scene.camera, name: '场景机位' };
   const side = Math.cos(q.rotation) < 0 ? -1 : 1;

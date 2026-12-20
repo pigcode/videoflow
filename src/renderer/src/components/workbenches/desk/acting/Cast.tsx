@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AgentPicker } from '../../../director/AgentPicker';
+import { defaultRoute, writerOnly, type Route } from '@shared/director-choice';
+import type { AgentInstanceRecord } from '@shared/studio-types';
 import {
   Bone,
   FileAudio2,
@@ -59,6 +62,38 @@ export function ScriptPanel({
   const api = window.videoflow;
   const previous = d.stage.performance;
   const incoming = d.opts.incoming?.trim();
+  const space = d.stage.space;
+  const [agents, setAgents] = useState<AgentInstanceRecord[]>([]);
+  const [route, setRoute] = useState<Route>();
+  useEffect(() => {
+    if (space) return;
+    let live = true;
+    void api
+      .listAgentInstances()
+      .then((rows) => {
+        if (!live) return;
+        const choices = rows.filter((a) => a.enabled && !writerOnly(a.adapterId));
+        setAgents(choices);
+        const first = choices.find((a) => a.isDefault) ?? choices[0];
+        if (first) setRoute(defaultRoute(first));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [api, space]);
+  const direct = () =>
+    run('Agent 正在排演', async () => {
+      if (!route) throw Error('请先在设置里启用 Agent');
+      const score = await api.directAgentPlay({
+        route,
+        scene: { ...d.stage, snapshots: [] },
+        script,
+        seconds,
+      });
+      apply(score);
+      notice([score.proposal?.model, score.actions.length + ' 个动作'].join(' · '));
+    });
   const setup = async () => {
     const selected = await api.localDirector(true);
     if (selected) {
@@ -90,10 +125,12 @@ export function ScriptPanel({
             上游
           </button>
         )}
-        <button className="act-mini" onClick={() => setScript(draftText(d))}>
-          <RefreshCcw size={12} />
-          示例
-        </button>
+        {!space && (
+          <button className="act-mini" onClick={() => setScript(draftText(d))}>
+            <RefreshCcw size={12} />
+            示例
+          </button>
+        )}
       </div>
       <div className="act-pad">
         <textarea
@@ -106,39 +143,81 @@ export function ScriptPanel({
         />
         <div className="act-row">
           <Numeric label="片长（秒）" min={1} max={120} step={0.25} value={seconds} set={length} />
-          <button
-            className="act-mini"
-            onClick={() =>
-              run('选择本机导演', async () => {
-                await setup();
-              })
-            }
-            title={engine ?? '选择包含 GGUF 和 engine/llama-completion 的目录'}
-          >
-            <FolderOpen size={14} />
-            {engine ? '更换模型' : '选择模型'}
-          </button>
+          {!space && (
+            <button
+              className="act-mini"
+              onClick={() =>
+                run('选择本机导演', async () => {
+                  await setup();
+                })
+              }
+              title={engine ?? '选择包含 GGUF 和 engine/llama-completion 的目录'}
+            >
+              <FolderOpen size={14} />
+              {engine ? '更换模型' : '选择模型'}
+            </button>
+          )}
         </div>
-        <div className="act-row">
-          <button className="act-btn act-primary act-grow" disabled={!script.trim() || busy} onClick={infer}>
-            {busy ? <LoaderCircle size={14} /> : <Sparkles size={14} />}本机 AI 排演
-          </button>
-          <button
-            className="act-btn"
-            disabled={!script.trim() || busy}
-            title="无需模型，根据常用动词生成动作"
-            onClick={rules}
-          >
-            <Play size={13} />
-            规则草稿
-          </button>
-        </div>
-        {engine ? (
-          <p className="act-note act-ellip" title={engine}>
-            CPU · {engine.replace(/\.gguf$/i, '')}
-          </p>
+        {space ? (
+          <>
+            <p className="act-note">
+              {space.floor.survey.title} · V{space.floor.version}
+              {space.visit && ' · ' + space.visit.from + ' → ' + space.visit.to}
+            </p>
+            {space.director && (
+              <p className="act-note">
+                {space.director} · {space.model}
+              </p>
+            )}
+            <button
+              className="act-btn act-primary"
+              disabled={busy || !d.opts.onSpace}
+              onClick={() => d.opts.onSpace?.(space.floor.id, space.floor.version, script, seconds)}
+            >
+              <Sparkles size={14} />
+              按固定工位重新排演
+            </button>
+            <p className="act-note">新排演会保留原片场和旧版动作。</p>
+          </>
         ) : (
-          <p className="act-note">未连接模型，可先生成规则草稿。</p>
+          <>
+            {route && (
+              <>
+                <AgentPicker
+                  agents={agents}
+                  current={route}
+                  onApply={async (choice) => setRoute(choice)}
+                  disabled={busy}
+                />
+                <button className="act-btn act-primary" disabled={!script.trim() || busy} onClick={direct}>
+                  <Sparkles size={14} />
+                  用所选 Agent 排演
+                </button>
+                <p className="act-note">向所选 Agent 发送剧本、演员、道具和机位信息。</p>
+              </>
+            )}
+            <div className="act-row">
+              <button className="act-btn act-grow" disabled={!script.trim() || busy} onClick={infer}>
+                {busy ? <LoaderCircle size={14} /> : <Sparkles size={14} />}本机 AI 排演
+              </button>
+              <button
+                className="act-btn"
+                disabled={!script.trim() || busy}
+                title="无需模型，根据常用动词生成动作"
+                onClick={rules}
+              >
+                <Play size={13} />
+                规则草稿
+              </button>
+            </div>
+            {engine ? (
+              <p className="act-note act-ellip" title={engine}>
+                CPU · {engine.replace(/\.gguf$/i, '')}
+              </p>
+            ) : (
+              <p className="act-note">本地 GGUF 未连接，可选用规则草稿。</p>
+            )}
+          </>
         )}
         {last && (
           <details className="act-note">

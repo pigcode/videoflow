@@ -75,8 +75,8 @@ import { repairShot } from '../continuity/repair';
 import { nextStagePosition, repairSchema } from '@shared/continuity';
 import {inspectLocalDirector} from '../stage3d/local-director';
 import {draftsIn} from '../director/writing';
-import {prepareStage} from '../director/flow';
 import {modelKey,effortKey,routingSchema,writerOnly,localWriter,apiWriter} from '@shared/director-choice';
+import {registerSpaces} from '../space/ipc';
 import {registerFrames} from '../keyframes/ipc';
 import {registerControl} from '../control/ipc';
 import { registerDesk } from '../stage3d/ipc';
@@ -1103,11 +1103,6 @@ export function registerIpcHandlers(deps: IpcDeps) {
   });
   ipcMain.handle(IPC.directorRoute,(_,id:string,choice)=>director.switchRoute(id,routingSchema.parse(choice)));
   ipcMain.handle(IPC.directorScripts,async(_,s:string,e:string,c:string)=>draftsIn(store,s,e,await store.getCanvas(s,e,c)));
-  ipcMain.handle(IPC.directorStage,async(_,raw)=>{
-     const q=z.object({seriesId:modelKey,episodeId:modelKey,canvasId:modelKey,nodeId:modelKey,seconds:z.number().min(1).max(120).optional()}).parse(raw);
-     const result=await prepareStage(store,q);
-     broadcast(IPC.evCanvasUpdated,{seriesId:q.seriesId,episodeId:q.episodeId,kind:'canvas'});return result;
-  });
   ipcMain.handle(IPC.directorCorrect,(_,thread:string,seq:number,canvas:string,body:string)=>
     director.correctDraft(modelKey.parse(thread),z.number().int().positive().parse(seq),modelKey.parse(canvas),
        z.string().trim().min(1).max(60000).parse(body)));
@@ -1134,13 +1129,14 @@ export function registerIpcHandlers(deps: IpcDeps) {
       const config=z.object({
         binaryPath:z.string().max(1600).nullish(),profileDir:z.string().max(1600).nullish(),
         launchArgs:z.array(z.string().max(2400)).max(100).optional(),envKeys:z.array(modelKey).optional(),
-        defaultModelId:modelKey.nullish(),defaultEffort:effortKey.nullish(),
+        defaultModelId:modelKey.nullish(),defaultEffort:effortKey.nullish(),useOpenCodeGo:z.boolean().optional(),
         providerId:modelKey.optional(),models:z.array(modelKey).max(256).optional(),note:z.string().max(500).optional(),
       }).parse(input.config);
       if(existing&&input.adapterId!==existing.adapterId)throw Error('要改变适配器请添加新实例');
       if(!input.label.trim()||!input.instanceId.trim()||!input.adapterId.trim())throw Error('请填写名称与适配器');
       if(!input.enabled&&input.isDefault)throw Error('默认 Agent 必须启用');
       if(writerOnly(input.adapterId)&&input.secretValue)throw Error('请在模型供应商中设置凭据');
+      if(config.useOpenCodeGo&&(input.adapterId!=='claude'||input.secretValue||(!input.clearSecret&&existing?.secretRef)))throw Error('仅可在使用原有 OpenCode 登录的 Claude Code 实例中开启 Go。');
       const picked=input.writerTicket?selectedWriter.get(_e.sender):null;
       if(input.writerTicket&&(!picked||picked.ticket!==input.writerTicket||picked.id!==input.instanceId||
            input.adapterId!==localWriter||config.defaultModelId!==picked.model))throw Error('请重新选择离线模型目录');
@@ -1170,7 +1166,7 @@ export function registerIpcHandlers(deps: IpcDeps) {
       };
       db.raw.transaction(()=>{
         const before=existing?.config;
-        if(before&&(input.clearSecret||input.secretValue?.trim()||before.profileDir!==config.profileDir||
+        if(before&&(before.useOpenCodeGo!==config.useOpenCodeGo||input.clearSecret||input.secretValue?.trim()||before.profileDir!==config.profileDir||
                 before.binaryPath!==config.binaryPath||JSON.stringify(before.launchArgs??[])!==JSON.stringify(config.launchArgs??[])||
                 before.providerId!==config.providerId||picked)){
           db.deleteSetting('director.models.'+input.instanceId);
@@ -1194,6 +1190,7 @@ export function registerIpcHandlers(deps: IpcDeps) {
     db.deleteSetting('director.models.'+instanceId);
     return db.deleteAgentInstance(instanceId);
   });
+  ipcMain.handle(IPC.directorTestConnection,(_,id)=>director.testConnection(modelKey.parse(id)));
   ipcMain.handle(IPC.directorDetectInstance, async (_e, instanceId: string) => {
     const inst = db.getAgentInstance(instanceId);
     if (!inst) throw new Error(`未找到 Agent 实例：${instanceId}`);
@@ -1484,6 +1481,7 @@ export function registerIpcHandlers(deps: IpcDeps) {
   );
 
   // ---- Stage3D workbench ----
+  registerSpaces(store,director,(seriesId,episodeId)=>broadcast(IPC.evCanvasUpdated,{seriesId,episodeId,kind:'canvas'}));
   registerFrames(store,db,providers,director,(seriesId,episodeId)=>broadcast(IPC.evCanvasUpdated,{seriesId,episodeId,kind:'canvas'}));
   registerControl(store,deps.getFfmpegStatus,resourcesDir,(seriesId,episodeId)=>broadcast(IPC.evCanvasUpdated,{seriesId,episodeId,kind:'canvas'}));
   registerDesk(store, deps.getFfmpegStatus, (seriesId, episodeId) =>

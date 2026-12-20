@@ -185,7 +185,7 @@ export async function drafts(root: string, doc: CanvasDocument, record: Transfer
     const node = {
       id,
       kind: 'Video' as const,
-      title: s.key + ' · ' + s.name,
+      title: s.key + ' · ' + s.name.replace(/^\d+\s*·\s*/, ''),
       position,
       prompt: s.prompt,
       shotMeta,

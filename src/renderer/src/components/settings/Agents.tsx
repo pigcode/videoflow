@@ -49,6 +49,7 @@ export function Agents({ instances, providers, reload, show, fail }: AgentsProps
   const types = [
     { id: localWriter, displayName: '离线编剧 · CPU' },
     { id: apiWriter, displayName: '自选文本服务' },
+    {id:'agy',displayName:'Antigravity · 本机登录'},
     ...adapters,
   ];
   const services = providers.filter(
@@ -169,7 +170,7 @@ export function Agents({ instances, providers, reload, show, fail }: AgentsProps
               value={active.adapterId}
               onChange={(e) => {
                 const selected = types.find((a) => a.id === e.target.value);
-                if (selected) choose(blank(selected.id, selected.displayName), true);
+                if (selected)choose(selected.id==='agy'?{...blank('acp','Antigravity'),config:{binaryPath:'agy',launchArgs:['acp','--disable-telemetry']}}:blank(selected.id,selected.displayName),true);
               }}
             >
               <option value="">选择执行引擎</option>
@@ -200,7 +201,7 @@ export function Agents({ instances, providers, reload, show, fail }: AgentsProps
                       const status = await api.detectAgentInstance(id);
                       note(
                         [
-                          status.available ? '可用' : '不可用',
+                          status.available ? '程序可用' : '程序不可用',
                           status.version,
                           status.auth?.loggedIn ? '已登录' : '',
                           status.reason,
@@ -214,6 +215,10 @@ export function Agents({ instances, providers, reload, show, fail }: AgentsProps
                   探测
                 </button>
               )}
+              {enabled&&active.enabled&&<button className="set-btn" disabled={loading} title="对已保存的配置发送一条短文测试，可能消耗账号额度" onClick={()=>void task(async()=>{
+                note('正在验证已保存的模型能否回复…');
+                try{note(await api.testAgentConnection(id))}catch(e){note(String(e).replace(/^.*?Error: /,''))}
+              })}>测试对话</button>}
               {enabled && native && (
                 <button
                   title="添加同类型实例，不复制凭证"
@@ -405,6 +410,11 @@ export function Agents({ instances, providers, reload, show, fail }: AgentsProps
             {native && (
               <div className="set-block">
                 <h4>启动与认证</h4>
+                {active.adapterId==='claude'&&<>
+                  <label><input type="checkbox" aria-label="OpenCode Go 套餐" checked={!!cfg.useOpenCodeGo} onChange={e=>config({useOpenCodeGo:e.target.checked,
+                    defaultModelId:e.target.checked?(cfg.defaultModelId||'hy4-flash'):cfg.defaultModelId==='hy4-flash'?null:cfg.defaultModelId})}/> 使用 OpenCode Go 套餐</label>
+                  <p>仅适用于本机已通过 OpenCode 登录 Claude Code 的实例。勾选后仅本实例改用同一域名的 Go 地址。请核对套餐、模型与超额计费设置。</p>
+                </>}
                 <label className="set-line">
                   可执行文件
                   <input

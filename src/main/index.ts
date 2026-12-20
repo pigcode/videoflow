@@ -248,6 +248,7 @@ async function bootstrap(): Promise<void> {
     getAdaptersCount: async () => (await worker.listAdapters()).length,
     getSubtitleRenderer: () => subRenderer,
     requestSpendApproval: (req) => director.requestSpendApproval(req),
+    offerImage:(binding,request)=>director.offerImage(binding,request),
     getTurnSpend: (key) => director.getTurnSpend(key),
     addTurnSpend: (key, cu, usd) => director.addTurnSpend(key, cu, usd),
     getRunIdForBinding: (binding) => director.getActiveRunIdForBinding(binding) ?? 'mcp',

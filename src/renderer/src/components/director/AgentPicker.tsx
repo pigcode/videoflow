@@ -30,7 +30,7 @@ export const initials = (id: string) =>
 export function Badge({ agent }: { agent: AgentInstanceRecord }) {
   return (
     <i className="vf-agent-sign" data-kind={agent.adapterId}>
-      {initials(agent.adapterId)}
+      {agent.adapterId==='acp'&&agent.config.binaryPath?.endsWith('agy')?'AG':initials(agent.adapterId)}
     </i>
   );
 }

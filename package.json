@@ -21,6 +21,7 @@
     "test:e2e:studio": "node test/studio-ui-electron.mjs",
     "test:e2e:continuity": "node test/continuity-ui-electron.mjs",
     "test:e2e:desk": "node test/continuity-ui-electron.mjs --desk",
+    "test:e2e:space": "node test/space-ui-electron.mjs",
     "test:e2e:creation": "node test/creation-ui-electron.mjs",
     "test:e2e:acting": "node test/continuity-ui-electron.mjs --acting",
     "rebuild:electron": "electron-rebuild -f -w better-sqlite3",

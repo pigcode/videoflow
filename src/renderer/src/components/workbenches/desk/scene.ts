@@ -176,7 +176,7 @@ export class DeskWorld {
               ),
             ]
           : [];
-      const hash = JSON.stringify([a.kind, a.shape, a.asset, a.color, ...anatomy]);
+      const hash = JSON.stringify([a.kind, a.shape, a.asset, a.color, a.fixture,a.fixture?[a.scale,s.space?.floor.signature]:null, ...anatomy]);
       if (this.pieces.get(a.id)?.fingerprint !== hash) {
         this.discard(a.id);
         this.create(a, s, hash);
@@ -186,6 +186,31 @@ export class DeskWorld {
       obj.rotation.set(...a.rot);
       obj.scale.set(...a.scale);
       obj.visible = !a.hidden;
+    }
+  }
+  cutaway(eye:T.PerspectiveCamera,depth=false){
+    const s=this.data;
+    if(!s?.space)return;
+    const high=eye.position.y>=s.space.floor.survey.height-.05;
+    const fromEnd=Math.abs(eye.position.z)>s.space.floor.survey.depth/2+.2;
+    for(const a of s.actors){
+      if(!a.fixture)continue;
+      const root=this.pieces.get(a.id)?.root;
+      if(!root)continue;
+      if(a.fixture==='ceiling')root.visible=!high;
+      if(a.fixture==='wall'&&a.id==='back')root.visible=!high||!fromEnd;
+      if(a.fixture==='front'){
+         root.traverse(node=>{
+           if(node.userData.exterior)node.visible=!high&&eye.position.x < -s.space!.floor.survey.length/2;
+           if(node.userData.interior)node.visible=!high&&eye.position.x> -s.space!.floor.survey.length/2;
+         });
+      }
+      if(a.fixture==='window'||a.fixture==='glass'||a.fixture==='blinds'){
+        root.traverse(node=>{
+          if(node.userData.exterior)node.visible=!high;
+          if(node.userData.glazing)node.visible=!depth;
+        })
+      }
     }
   }
   async ready() {
@@ -226,6 +251,7 @@ export class DeskWorld {
         this.scene.overrideMaterial = this.depth;
         this.floor.visible = false;
       } else if (!backdrop) this.scene.background = new T.Color(0x151925);
+      this.cutaway(eye,!!depthSpan);
       renderer.render(this.scene, eye);
     } finally {
       for (const [a, b] of replaced) {

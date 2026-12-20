@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none';img-src data:;media-src data:;style-src 'unsafe-inline';script-src 'unsafe-inline';connect-src 'none';base-uri 'none';form-action 'none'"
+    />
+    <title>VideoFlow · 空间审片</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f2f2ed;
+        --fg: #18282c;
+        --card: #fff;
+        --line: #d4dbd9;
+        --muted: #55686b;
+        --main: #006b5c;
+        --strong: #e1f5ed;
+        --warm: #9d4e16;
+        --track: #dde6e4;
+        --glass: #44859c;
+        --dot: #9ca9ac;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #101514;
+          --fg: #edf3f1;
+          --card: #1a2120;
+          --line: #344340;
+          --muted: #b1bfbb;
+          --main: #92e7c9;
+          --strong: #183830;
+          --warm: #f8bb78;
+          --track: #354745;
+          --glass: #7fb9da;
+          --dot: #879994;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.58 system-ui,
+          -apple-system,
+          'PingFang SC',
+          sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      main,
+      header {
+        margin: auto;
+        max-width: 1610px;
+        width: 94%;
+      }
+      header,
+      .row,
+      figcaption,
+      nav {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      header {
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      header b {
+        font-size: 16px;
+        letter-spacing: -0.03em;
+      }
+      header span,
+      p,
+      small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      h1 {
+        font-size: 23px;
+        letter-spacing: 0.01em;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 650;
+      }
+      i {
+        flex: 1;
+      }
+      button,
+      a {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        padding: 7px 14px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        white-space: nowrap;
+      }
+      button:hover {
+        border-color: var(--main);
+      }
+      button:disabled {
+        opacity: 0.4;
+      }
+      button[aria-pressed='true'],
+      .selected {
+        color: var(--main);
+        background: var(--strong);
+        border-color: var(--main);
+        font-weight: 620;
+      }
+      .title {
+        padding: 17px 0 13px;
+      }
+      #machine {
+        color: var(--main);
+        font-weight: 640;
+      }
+      #count {
+        font-variant-numeric: tabular-nums;
+      }
+      .theater {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .theater figure,
+      .panel,
+      .strip {
+        min-width: 0;
+      }
+      .frame {
+        position: relative;
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--track);
+        aspect-ratio: var(--ratio);
+      }
+      .frame img,
+      .frame video,
+      .frame svg,
+      .frame > span {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+        position: absolute;
+        inset: 0;
+      }
+      .frame > span {
+        display: grid;
+        place-content: center;
+      }
+      img[hidden],
+      video[hidden],
+      svg[hidden],
+      span[hidden] {
+        display: none !important;
+      }
+      .frame svg {
+        pointer-events: none;
+      }
+      .frame figcaption {
+        position: relative;
+      }
+      figcaption {
+        padding-top: 8px;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      figcaption b {
+        color: var(--fg);
+      }
+      .timeline {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        margin-top: 15px;
+      }
+      #play {
+        background: var(--main);
+        color: var(--card);
+        min-width: 86px;
+        border: 0;
+        font-weight: 600;
+      }
+      input[type='range'] {
+        min-width: 120px;
+        width: 100%;
+        height: 20px;
+        accent-color: var(--main);
+        margin: 0;
+      }
+      label {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      nav {
+        margin: 15px 0 18px;
+        display: grid;
+        gap: 8px;
+        grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+      }
+      nav button {
+        padding: 8px 10px 9px;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        max-width: 100%;
+        font-size: 13px;
+        gap: 2px 8px;
+        text-align: left;
+        line-height: 1.36;
+        align-items: baseline;
+      }
+      nav b {
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      nav span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      nav small {
+        grid-column: 2;
+      }
+      .panels {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: 1.03fr 0.97fr;
+        align-items: start;
+        padding-bottom: 24px;
+      }
+      .panel {
+        padding: 17px 19px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      #map {
+        width: 100%;
+        display: block;
+        min-width: 0;
+        margin: 12px 0 8px;
+        aspect-ratio: 1.76;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 16px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .legend b {
+        font-weight: 580;
+      }
+      .legend b::before {
+        content: '';
+        display: inline-block;
+        height: 9px;
+        width: 9px;
+        border-radius: 50%;
+        background: currentColor;
+        margin-right: 5px;
+      }
+      #cast {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      #cast div {
+        padding: 11px 12px;
+        border-radius: 8px;
+        background: var(--bg);
+      }
+      #cast b {
+        font-size: 13px;
+      }
+      #cast p {
+        margin-top: 3px;
+        font-variant-numeric: tabular-nums;
+      }
+      #lines {
+        border-left: 3px solid var(--main);
+        padding-left: 12px;
+        margin: 13px 0;
+        color: var(--fg);
+        font-size: 14px;
+      }
+      .notes {
+        font-size: 13px;
+        margin: 12px 0;
+        padding: 0 0 0 18px;
+        color: var(--muted);
+      }
+      .notes li + li {
+        margin-top: 7px;
+      }
+      #flag {
+        font-size: 12px;
+        color: var(--warm);
+      }
+      .panel hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
+      details > summary {
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      details img {
+        display: block;
+        width: 100%;
+        margin-top: 12px;
+        border-radius: 7px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 14px 0 26px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      #alert {
+        color: var(--warm);
+      }
+      @media (min-aspect-ratio: 5/4) {
+        .portrait .theater {
+          max-width: min(100%, 74vh);
+          margin: 0 auto;
+        }
+      }
+      @media (max-width: 1000px) {
+        .title {
+          flex-wrap: wrap;
+        }
+        .panels {
+          grid-template-columns: 1fr;
+        }
+        header {
+          flex-wrap: wrap;
+        }
+        .panel {
+          padding: 14px;
+        }
+        #map {
+          aspect-ratio: 1.6;
+        }
+        nav {
+          grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+        }
+      }
+      @media (max-width: 660px) {
+        .theater {
+          grid-template-columns: 1fr;
+          gap: 9px;
+        }
+        .portrait .theater {
+          grid-template-columns: 1fr 1fr;
+        }
+        .row {
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        h1 {
+          font-size: 19px;
+          width: 100%;
+        }
+        .timeline {
+          gap: 7px;
+          flex-wrap: wrap;
+        }
+        label {
+          flex: 1;
+        }
+        #scrub {
+          order: 3;
+          flex: 1 0 100%;
+        }
+        header span {
+          display: none;
+        }
+        button {
+          padding: 8px 10px;
+        }
+        .panel {
+          padding: 12px;
+        }
+        #cast {
+          grid-template-columns: 1fr;
+        }
+        #map {
+          aspect-ratio: 1.27;
+        }
+        .portrait figcaption {
+          flex-direction: column;
+          gap: 2px;
+          align-items: start;
+        }
+        .title {
+          padding-top: 11px;
+        }
+        #play {
+          min-width: 72px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header><b>VideoFlow</b><span>空间连续性审片</span><i></i><small id="episode"></small></header>
+    <main>
+      <div class="row title">
+        <h1 id="name"></h1>
+        <i></i><button id="start" type="button">回到本镜起点</button
+        ><button type="button" id="show" aria-pressed="false">工位投影</button>
+      </div>
+      <section class="theater">
+        <figure>
+          <div class="frame" id="previs">
+            <img id="still" alt="白模预演起点" /><svg
+              hidden
+              viewBox="0 0 1000 1000"
+              preserveAspectRatio="none"
+              id="linesL"
+            ></svg>
+          </div>
+          <figcaption><b>三维排演 · 动态</b><span id="frameInfo"></span></figcaption>
+        </figure>
+        <figure>
+          <div class="frame">
+            <img id="real" alt="本镜选用的真人关键帧" /><span id="empty" hidden>本镜还未选用真人定帧</span
+            ><svg hidden viewBox="0 0 1000 1000" preserveAspectRatio="none" id="linesR"></svg>
+          </div>
+          <figcaption><b>AI 真人定帧 · 镜头起点</b><span id="machine"></span></figcaption>
+        </figure>
+      </section>
+      <div class="timeline">
+        <button type="button" id="play">▶ 播放</button><label for="scrub" id="count"></label
+        ><input id="scrub" type="range" min="0" step="1" value="0" />
+      </div>
+      <p id="alert" role="alert"></p>
+      <nav aria-label="选择镜头"></nav>
+      <div class="panels">
+        <section class="panel">
+          <div class="row">
+            <h2>锁定工位 / 实时走位</h2>
+            <i></i><small id="dims"></small>
+          </div>
+          <canvas id="map" aria-label="按相同米制坐标绘制的房间、工位、机位和人物路线"></canvas>
+          <div class="legend" id="key"></div>
+          <hr />
+          <details>
+            <summary>主参考照片与估测说明</summary>
+            <img id="reference" alt="主机位原始场景" />
+            <ul class="notes" id="guess"></ul>
+          </details>
+        </section>
+        <section class="panel">
+          <div class="row">
+            <h2 id="reviewer">逐镜复核</h2>
+            <i></i><span id="flag"></span>
+          </div>
+          <div id="cast"></div>
+          <p id="lines"></p>
+          <ul class="notes" id="note"></ul>
+          <p id="revision"></p>
+          <hr />
+          <details>
+            <summary>固定工位名册</summary>
+            <ul class="notes" id="seats"></ul>
+          </details>
+        </section>
+      </div>
+      <footer>
+        <p id="credit"></p>
+        <p>真人候选是每镜首个保留帧。标记来自预演，场记决定以项目里的人工审核为准。</p>
+      </footer>
+    </main>
+    <script type="application/json" id="source">
+      __VF_DATA__
+    </script>
+    <script>
+      'use strict';
+      const el = (id) => document.getElementById(id),
+        data = JSON.parse(el('source').textContent);
+      const { floor: f, shots, count, width, height } = data;
+      const lines = (id, items) => {
+        const e = el(id);
+        e.replaceChildren();
+        for (const text of items) {
+          const li = document.createElement('li');
+          li.textContent = text;
+          e.appendChild(li);
+        }
+      };
+      const text = (id, s) => (el(id).textContent = s);
+      const seconds = (n) => (n / 24).toFixed(2) + ' s';
+      const colors = ['--warm', '--main', '--glass'];
+      const names = [...new Map(shots[0].frames[0].people.map((p) => [p.seat, p.name]))];
+      const main = document.querySelector('main');
+      main.style.setProperty('--ratio', width + '/' + height);
+      main.classList.toggle('portrait', height > width);
+      const canvas = el('map'),
+        ctx = canvas.getContext('2d');
+      let ptr = 0,
+        current = -1,
+        running = false,
+        overlay = false,
+        raf = 0;
+      text('episode', f.title + ' · V' + f.version + '　/　' + shots.length + ' 镜　/　' + seconds(count));
+      text('dims', f.length + ' × ' + f.depth + ' m · 通道 ' + f.aisle + ' m');
+      text(
+        'credit',
+        '空间分析 ' + f.origin + '　·　调度 ' + (f.source || '导演') + '　·　版本 ' + f.signature,
+      );
+      if (f.reference) el('reference').src = f.reference;
+      else el('reference').hidden = true;
+      lines('guess', f.survey);
+      lines(
+        'seats',
+        f.seats.map(
+          (s) =>
+            s.id +
+            '　' +
+            (s.owner || '空席') +
+            '　·　桌心 X ' +
+            s.x.toFixed(2) +
+            ' m　Z ' +
+            s.z.toFixed(2) +
+            ' m',
+        ),
+      );
+      const nav = document.querySelector('nav'),
+        buttons = shots.map((s, i) => {
+          const e = document.createElement('button');
+          for (const [tag, name] of [
+            ['b', s.key],
+            ['span', s.name],
+            ['small', seconds(s.first)],
+          ]) {
+            const a = document.createElement(tag);
+            a.textContent = name;
+            e.appendChild(a);
+          }
+          e.onclick = () => seek(s.in);
+          nav.appendChild(e);
+          return e;
+        });
+      const players = shots.map((s, i) => {
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.hidden = true;
+        v.addEventListener('loadedmetadata', () => {
+          v.currentTime = (s.head + 0.02) / 24;
+        });
+        v.addEventListener('seeked', () => {
+          if (i === current && !running) el('still').hidden = true;
+        });
+        v.addEventListener('error', () => {
+          if (i === current) text('alert', '该浏览器不能播放预演，仍可逐镜核对起幅与路线。');
+        });
+        v.src = s.clip;
+        v.poster = s.white;
+        el('previs').insertBefore(v, el('linesL'));
+        return v;
+      });
+      for (const [i, name] of [...names.map((a) => a[0] + ' ' + a[1]), '机位方向'].entries()) {
+        const b = document.createElement('b');
+        b.style.color = 'var(' + colors[i % 3] + ')';
+        b.textContent = name;
+        el('key').appendChild(b);
+      }
+      el('scrub').max = count - 1;
+      function paint(frame) {
+        const w = canvas.clientWidth,
+          h = canvas.clientHeight,
+          dpr = Math.min(2, window.devicePixelRatio || 1);
+        if (!w || !h) return;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        const styles = getComputedStyle(document.body);
+        const color = (k) => styles.getPropertyValue(k);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        const sc = Math.min((w - 25) / (f.length + 1.45), (h - 30) / f.depth);
+        const x = (X) => w / 2 + sc * (X + 0.42),
+          z = (Z) => h / 2 + sc * Z;
+        function line(a, b, c, width = 1, dash = []) {
+          ctx.strokeStyle = c;
+          ctx.lineWidth = width;
+          ctx.setLineDash(dash);
+          ctx.beginPath();
+          ctx.moveTo(x(a[0]), z(a[1]));
+          ctx.lineTo(x(b[0]), z(b[1]));
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        function label(s, u, v, c, size = 11) {
+          ctx.fillStyle = c;
+          ctx.font = '550 ' + size + 'px system-ui';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(s, x(u), z(v));
+        }
+        function dot(u, v, px, c) {
+          ctx.beginPath();
+          ctx.arc(x(u), z(v), px, 0, Math.PI * 2);
+          ctx.fillStyle = c;
+          ctx.fill();
+        }
+        function rect(u, v, l, d, fill, stroke) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(x(u - l / 2), z(v - d / 2), sc * l, sc * d);
+          if (stroke) {
+            ctx.strokeStyle = stroke;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x(u - l / 2), z(v - d / 2), sc * l, sc * d);
+          }
+        }
+        rect(0, 0, f.length, f.depth, color('--bg'), color('--line'));
+        line(
+          [-f.length / 2, (-f.sign * f.depth) / 2],
+          [f.length / 2, (-f.sign * f.depth) / 2],
+          color('--glass'),
+          3,
+        );
+        label('落地窗', 0, -f.sign * (f.depth / 2 + 10 / sc), color('--glass'));
+        line([-f.length / 2, f.center], [f.length / 2, f.center], color('--dot'), 1, [4, 5]);
+        for (const r of f.rooms) {
+          rect(r.x, r.z, r.w, r.d, color('--track'), color('--dot'));
+          label(
+            r.name.slice(0, Math.max(2, Math.floor((r.w * sc) / 13))),
+            r.x,
+            r.owner ? r.z - f.sign * (r.d / 2 - 0.6) : r.z,
+            color('--muted'),
+          );
+        }
+        for (const m of f.marks) dot(m.pos[0], m.pos[2], 3, color(m.kind === 'plant' ? '--main' : '--dot'));
+        const c = frame.cam,
+          dx = c[2] - c[0],
+          dz = c[3] - c[1],
+          norm = Math.hypot(dx, dz) || 1;
+        const cx = Math.max(-f.length / 2 - 0.81, Math.min(f.length / 2 + 0.33, c[0])),
+          cz = c[1];
+        const hue = color('--glass');
+        const angle = Math.atan2(dz, dx),
+          fan = Math.atan((Math.tan((c[4] * Math.PI) / 360) * width) / height);
+        ctx.beginPath();
+        ctx.moveTo(x(cx), z(cz));
+        ctx.arc(x(cx), z(cz), sc * 2.7, angle - fan, angle + fan);
+        ctx.closePath();
+        ctx.globalAlpha = 0.19;
+        ctx.fillStyle = hue;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        line([cx, cz], [cx + (dx / norm) * 1.7, cz + (dz / norm) * 1.7], hue, 1.5);
+        dot(cx, cz, 4, hue);
+        for (const seat of f.seats) {
+          const occupied = seat.owner.length > 0,
+            highlight = names.some((v) => v[0] === seat.id);
+          rect(
+            seat.x,
+            seat.z,
+            seat.w - 0.08,
+            seat.d,
+            highlight ? color('--strong') : color('--card'),
+            highlight ? color('--main') : color('--line'),
+          );
+          if (sc * seat.w > 24 || highlight)
+            label(seat.id, seat.x, seat.z, color(occupied ? '--fg' : '--muted'), 11);
+          dot(seat.chair[0], seat.chair[2], Math.max(3, 0.18 * sc), color('--dot'));
+        }
+        if (f.route)
+          for (let i = 1; i < f.route.length; i++) {
+            const a = f.route[i - 1],
+              b = f.route[i];
+            line([a[0], a[2]], [b[0], b[2]], color('--warm'), 2, [4, 3]);
+          }
+        for (const [i, p] of frame.people.entries()) {
+          const col = color(colors[i % 3]);
+          const len = Math.hypot(p.dx, p.dz) || 1;
+          line([p.x, p.z], [p.x + (0.79 * p.dx) / len, p.z + (0.79 * p.dz) / len], col, 1.8);
+          dot(p.x, p.z, Math.max(5, sc * 0.25), col);
+          dot(p.x + 0.16 * Math.sin(p.yaw), p.z + 0.16 * Math.cos(p.yaw), 2, color('--card'));
+        }
+      }
+
+      function marks() {
+        const s = shots[current];
+        if (!s) return;
+        for (const id of ['linesL', 'linesR']) {
+          const svg = el(id);
+          svg.replaceChildren();
+          svg.toggleAttribute(
+            'hidden',
+            !overlay || (id === 'linesR' && !s.image) || (id === 'linesL' && ptr !== s.in),
+          );
+          if (svg.hasAttribute('hidden')) continue;
+          const add = (type, attrs) => {
+            const a = document.createElementNS('http://www.w3.org/2000/svg', type);
+            for (const [key, value] of Object.entries(attrs)) a.setAttribute(key, value);
+            svg.appendChild(a);
+            return a;
+          };
+          for (const m of s.marks || []) {
+            const ink = m.kind === 'head' ? '#ffcb76' : '#73f5d3';
+            if (m.line)
+              add('polygon', {
+                points: m.line.map(([a, b]) => a * 1000 + ',' + b * 1000).join(' '),
+                fill: 'none',
+                stroke: ink,
+                'stroke-width': '3',
+              });
+            add('ellipse', {
+              cx: 1000 * m.x,
+              cy: 1000 * m.y,
+              rx: 9,
+              ry: (9 * width) / height,
+              fill: 'none',
+              stroke: ink,
+              'stroke-width': 3,
+            });
+            const group = add('g', {
+              transform:
+                'translate(' +
+                Math.min(865, Math.max(5, m.x * 1000 + 15)) +
+                ' ' +
+                Math.max(37, m.y * 1000 - 8) +
+                ') scale(1 ' +
+                width / height +
+                ')',
+            });
+            const placard = add('rect', {
+              y: -20,
+              rx: 5,
+              width: 15 + m.name.length * 17,
+              height: 28,
+              fill: '#101d22de',
+            });
+            group.appendChild(placard);
+            const label = add('text', { x: 7, y: 0, fill: ink, 'font-size': 17 });
+            label.textContent = m.name;
+            group.appendChild(label);
+          }
+        }
+      }
+      function paintAt(value) {
+        ptr = Math.max(0, Math.min(count - 1, Math.floor(value)));
+        const active = shots.findIndex((s) => ptr >= s.in && ptr < s.in + s.frames.length),
+          s = shots[active],
+          k = ptr - s.in;
+        if (active !== current) {
+          if (current >= 0) players[current].pause();
+          current = active;
+          buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === active)));
+          players.forEach((v, i) => (v.hidden = i !== active));
+          text('name', s.key + '　' + s.name);
+          el('still').src = s.white;
+          el('real').hidden = !s.image;
+          el('empty').hidden = !!s.image;
+          if (s.image) el('real').src = s.image;
+          text('machine', s.image ? s.provider + ' · F' + s.first : '尚未选图');
+          text(
+            'reviewer',
+            s.review
+              ? s.review.by +
+                  ' 复核 · ' +
+                  { possible: '大致吻合', mismatch: '发现错位', unclear: '需要人工判断' }[s.review.verdict]
+              : '空间复核',
+          );
+          text(
+            'flag',
+            s.status === 'approved' ? '场记已确认' : s.status === 'changed' ? '素材已更改' : '场记待审核',
+          );
+          lines('note', s.review?.notes || ['尚未执行视觉复核。']);
+          text('revision', s.review?.suggestion ? '修订建议　' + s.review.suggestion : '');
+          text('alert', '');
+        }
+        el('scrub').value = ptr;
+        text('frameInfo', '原片 F' + (s.first + k) + '　·　控制 F' + (s.head + k));
+        text('count', seconds(ptr) + ' / ' + seconds(count));
+        const frame = s.frames[k];
+        paint(frame);
+        marks();
+        const info = el('cast');
+        info.replaceChildren();
+        for (const [i, p] of frame.people.entries()) {
+          const a = document.createElement('div'),
+            b = document.createElement('b'),
+            memo = document.createElement('p');
+          b.textContent = p.name + ' · ' + p.seat;
+          b.style.color = 'var(' + colors[i % 3] + ')';
+          memo.textContent = 'X ' + p.x.toFixed(2) + ' m　Z ' + p.z.toFixed(2) + ' m';
+          const gaze = document.createElement('p');
+          gaze.textContent = '看向 ' + (p.target || '前方');
+          a.append(b, memo, gaze);
+          info.appendChild(a);
+        }
+        const v = f.cues;
+        if (v) {
+          const t = (s.first + k) / data.count,
+            first = v.speaker === v.from;
+          const quote =
+            t < v.arrive
+              ? t < v.leave
+                ? '从原工位起身'
+                : '沿通道走向目标工位'
+              : t < v.reverse === first
+                ? v.visitorLine
+                : v.hostLine;
+          text('lines', quote);
+        } else el('lines').hidden = true;
+      }
+      function pause() {
+        running = false;
+        cancelAnimationFrame(raf);
+        players.forEach((v) => v.pause());
+        text('play', '▶ 播放');
+      }
+      function seek(n) {
+        pause();
+        paintAt(n);
+        const s = shots[current],
+          v = players[current];
+        el('still').hidden = ptr !== s.in;
+        if (v.readyState > 0) v.currentTime = (s.head + ptr - s.in + 0.02) / 24;
+      }
+      function tick() {
+        if (!running) return;
+        const s = shots[current],
+          v = players[current];
+        if (!v.seeking) {
+          const index = Math.floor(v.currentTime * 24 + 0.001) - s.head;
+          if (index >= s.frames.length || v.ended) {
+            if (current === shots.length - 1) {
+              pause();
+              paintAt(count - 1);
+              return;
+            }
+            const i = current + 1;
+            paintAt(shots[i].in);
+            startClip();
+            return;
+          }
+          const n = s.in + Math.max(0, index);
+          if (n !== ptr) paintAt(n);
+        }
+        raf = requestAnimationFrame(tick);
+      }
+      function startClip() {
+        const s = shots[current],
+          v = players[current];
+        el('still').hidden = true;
+        if (v.readyState > 0) v.currentTime = (s.head + ptr - s.in + 0.02) / 24;
+        const i = current;
+        v.play()
+          .then(() => {
+            if (running && i === current) raf = requestAnimationFrame(tick);
+          })
+          .catch(() => {
+            if (running && i === current) {
+              pause();
+              el('still').hidden = false;
+              text('alert', '视频播放失败，请使用支持 H.264 的浏览器。');
+            }
+          });
+      }
+      function toggle() {
+        if (running) {
+          pause();
+          return;
+        }
+        if (ptr === count - 1) seek(0);
+        running = true;
+        text('play', 'Ⅱ 暂停');
+        startClip();
+      }
+      el('play').onclick = toggle;
+      el('start').onclick = () => seek(shots[current].in);
+      el('show').onclick = () => {
+        overlay = !overlay;
+        el('show').setAttribute('aria-pressed', String(overlay));
+        if (overlay) seek(shots[current].in);
+        marks();
+      };
+      el('scrub').oninput = (e) => seek(Number(e.target.value));
+      document.onkeydown = (e) => {
+        if (/^(INPUT|BUTTON|SUMMARY)$/.test(e.target.nodeName)) return;
+        if (e.key === ' ') {
+          e.preventDefault();
+          toggle();
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          seek(ptr + (e.key === 'ArrowRight' ? 1 : -1));
+        }
+        if (/^[1-9]$/.test(e.key) && shots[Number(e.key) - 1]) seek(shots[Number(e.key) - 1].in);
+      };
+      seek(0);
+      new ResizeObserver(() => paint(shots[current].frames[ptr - shots[current].in])).observe(canvas);
+      matchMedia('(prefers-color-scheme: dark)').onchange = () =>
+        paint(shots[current].frames[ptr - shots[current].in]);
+    </script>
+  </body>
+</html>

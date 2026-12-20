@@ -687,6 +687,7 @@ export interface AgentInstanceRecord {
     envKeys?: string[];
     defaultModelId?: string | null;
     defaultEffort?: string | null;
+    useOpenCodeGo?:boolean;
     models?: string[];
     providerId?: string;
     note?: string;

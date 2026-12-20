@@ -31,6 +31,7 @@ export function findCue(score: Score, type: Cue['kind']) {
 }
 export function castAt(_scene: Stage3DScene, score: Score, actor: Stage3DActor, t: number) {
   const seated = actor.pose === 'seated';
+  let seat=seated?1:0,seatYaw=actor.rot[1];
   let pos: Vec3 = actor.pos,
     yaw = actor.rot[1],
     lean = seated ? 5 : 0,
@@ -51,6 +52,21 @@ export function castAt(_scene: Stage3DScene, score: Score, actor: Stage3DActor, 
   for (const action of moves) {
     const k = progress(action, t);
     switch (action.kind) {
+      case 'pivot':{
+        const angle=action.yaw;
+        if(angle!==undefined)yaw+=Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))*k;
+        if(seat>.99)seatYaw=yaw;
+        break;
+      }
+      case 'rise':
+      case 'sit':{
+        const up=action.kind==='rise';
+        seat=up?1-k:k;
+        const lift=arc(k);
+        if(action.to)pos=mix3(pos,action.to,k);
+        lean=5*seat+lift*17;
+        break;
+      }
       case 'move': {
         if (!action.to) break;
         const [dx, dz] = [action.to[0] - pos[0], action.to[2] - pos[2]];
@@ -97,13 +113,14 @@ export function castAt(_scene: Stage3DScene, score: Score, actor: Stage3DActor, 
   const sway = speed * 0.028 * Math.cos(stride * Math.PI);
   return {
     pos,
+    seat,seatYaw,
     yaw,
     lean: lean + 0.52 * Math.sin(rhythm) + talking * 1.1 * Math.cos(4.2 * t),
     nod: nod + 0.74 * Math.sin(rhythm * 0.63) + 1.3 * talking * Math.cos(4.9 * t),
     eye: offset(
       pos,
       Math.sin(yaw) * Math.sin((lean * Math.PI) / 180) * 0.62,
-      (eyeHeight(actor) - 0.62 * (1 - Math.cos((lean * Math.PI) / 180)) + (seated ? -0.009 : 0.1)) *
+      (blend(seated?1.58:eyeHeight(actor)+.1,1.231,seat) - 0.62 * (1 - Math.cos((lean * Math.PI) / 180))) *
         actor.scale[1] +
         breath,
       Math.cos(yaw) * Math.sin((lean * Math.PI) / 180) * 0.62,

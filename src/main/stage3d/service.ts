@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {verifyBinding} from '../space/library';
 import { constants, existsSync } from 'node:fs';
 import { access, mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -231,6 +232,7 @@ export async function saveStage3DScene(episodeDir: string, scene: Stage3DScene):
     updatedAt: new Date().toISOString(),
   });
   const next = updateLiveCamera(draft, draft.camera);
+  verifyBinding(next,previous);
   if (
     new Set(next.cameras?.map((c) => c.id)).size !== next.cameras?.length ||
     new Set(next.actors.map((a) => a.id)).size !== next.actors.length

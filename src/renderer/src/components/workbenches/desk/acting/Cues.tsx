@@ -170,6 +170,8 @@ export function Cues({ s, score, time, jump, select, index, edit, tab, setTab }:
       start,
       duration: round(Math.min(score.seconds - start, pending === 'move' ? 2 : 0.55)),
     };
+    if(pending==='pivot')cue.yaw=0;
+    if(pending==='rise'||pending==='sit')cue.to=[...selected.pos];
     if (pending === 'move') cue.to = [selected.pos[0] + 1, selected.pos[1], selected.pos[2]];
     if (['gaze', 'point', 'reach'].includes(pending)) cue.targetId = target?.id ?? '$free';
     if (both.includes(pending)) cue.hand = 'right';
@@ -296,6 +298,7 @@ export function Cues({ s, score, time, jump, select, index, edit, tab, setTab }:
                   set={(duration) => modify({ duration })}
                 />
               </div>
+              {c.kind==='pivot'&&<Numeric label="目标朝向 °" min={-180} max={180} step={1} value={round((c.yaw??0)*180/Math.PI)} set={n=>modify({yaw:n*Math.PI/180})}/>}
               {c.to && (
                 <div className="act-row">
                   {c.to.map((v, i) => (

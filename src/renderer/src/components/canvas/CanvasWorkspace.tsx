@@ -1,3 +1,4 @@
+import type {SpaceLaunch} from '@shared/space/types';
 import { editCanvas, waitForCanvasEdits } from '../../canvas-edits';
 import { estimateNodeSize } from '@shared/canvas-layout';
 import { timelineSpans } from '@shared/timeline';
@@ -190,7 +191,7 @@ export function CanvasWorkspace({
   externalPanel,
   onExternalPanelChange,
   onOpenWorkbench,
-  onStill,
+  onStill,onStudioTask,
   onHistoryStateChange,
   historyActionRef,
   previewsByNode,
@@ -221,6 +222,7 @@ export function CanvasWorkspace({
   externalPanel?: CanvasExternalPanel;
   onExternalPanelChange?: (p: CanvasExternalPanel) => void;
   onStill?:(nodeId:string)=>void;
+  onStudioTask?:(arg:SpaceLaunch)=>void;
   onOpenWorkbench?: (
     wb: 'stage3d' | 'remake' | 'interactive' | 'timeline',
     opts?: {sceneId?:string;cameraId?:string;command?:'model'|'actor'|'sync'|'perform'},
@@ -469,6 +471,18 @@ export function CanvasWorkspace({
     async (nodeId: string, opts?: { count?: number; providerId?: string; modelId?: string; colabSession?: string }) => {
       try {
         await waitForCanvasEdits(canvasRef.current);
+        const node=canvasRef.current.nodes.find(n=>n.id===nodeId);
+        if(node?.kind==='Image'&&onStudioTask){
+          const preset=await window.videoflow.getSetting<{providerId:string;modelId?:string}>('media.default.Image');
+          const target=opts?.providerId||node.compute?.providerId||preset?.providerId;
+          if(target?.startsWith('agent:')){
+            const model=opts?.modelId||(target===node.compute?.providerId?node.compute.modelId:undefined)||(target===preset?.providerId?preset?.modelId:undefined);
+            const sources=canvasRef.current.edges.filter(e=>e.toNodeId===nodeId&&e.fromChannel==='Image').map(e=>e.fromNodeId);
+            if(!sources.length&&node.outputPath)sources.push(node.id);
+            onStudioTask({mode:'image',targetId:node.id,prompt:node.prompt,route:{instanceId:target.slice(6),modelId:model==='@default'?undefined:model},sources});
+            return;
+          }
+        }
         const res = await window.videoflow.runWorkflow(seriesId, episode.id, {
           nodeIds: [nodeId],
           canvasId,
@@ -495,7 +509,7 @@ export function CanvasWorkspace({
         onNotify(err instanceof Error ? err.message : String(err));
       }
     },
-    [seriesId, episode.id, canvasId, onOrdersUpdated, onNotify],
+    [seriesId, episode.id, canvasId, onOrdersUpdated, onNotify,onStudioTask],
   );
 
   const handleSelectTake = useCallback(
@@ -1027,7 +1041,7 @@ export function CanvasWorkspace({
             const src=canvas.nodes.find(o=>o.id===edge.fromNodeId);
             return src?[{id:edge.id,title:src.title,path:edge.fromChannel==='Image'?src.outputPath??undefined:undefined}]:[];
           }):undefined,
-          onStill,
+          onStill,onStudioTask,
           onOpenStage3D: (_nid,sceneId,command) => {
             if (onOpenWorkbench) onOpenWorkbench('stage3d',{sceneId,cameraId:n.stage3d?.snapshotId?n.stage3d.cameraId:undefined,command});
             else onNotify('请从工作台打开 3D 虚拟片场');
@@ -1069,7 +1083,7 @@ export function CanvasWorkspace({
       onToggleColab,
       handleUpdateNode,
       onOpenWorkbench,
-      onStill,
+      onStill,onStudioTask,
       onOpenTimeline,
       onNotify,
       onInterruptNode,

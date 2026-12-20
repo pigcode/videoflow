@@ -176,6 +176,7 @@ export interface InteractivePlaythroughResult {
   error?: string;
 }
 
+import type {SpaceScope,SpacePhoto,SurveyRequest,FloorRequest,FloorDraft,FrozenFloor,RehearsalRequest,SpaceResult,DirectorImage,DirectorImageResult} from './space/types';
 import type {Route,ScriptInput,ScriptDraft} from './director-choice';
 import type {FrameScope,StillBoard,StillVersion,StillRequest} from './keyframes';
 import type {ControlShot} from './control/plan';
@@ -324,12 +325,14 @@ export const IPC = {
   chooseWriter:'director:chooseWriter',
   directorRoute:'director:route',
   directorScripts:'director:scripts',
+  directAgentPlay:'director:agentPlay',
   directorStage:'director:prepareStage',
   directorMessage:'director:actionLog',
   directorCorrect:'director:correctDraft',
   directorListInstances: 'director:listInstances',
   directorUpsertInstance: 'director:upsertInstance',
   directorDeleteInstance: 'director:deleteInstance',
+  directorTestConnection:'director:test-connection',
   directorDetectInstance: 'director:detectInstance',
   directorListModels: 'director:listModels',
   directorListThreads: 'director:listThreads',
@@ -361,6 +364,12 @@ export const IPC = {
   continuityDecide: 'continuity:decide',
   continuityCapture: 'continuity:capture',
   deskPublish: 'desk:publish',
+  spaceLibrary:'space:library',spacePhotos:'space:photos',spaceSurvey:'space:survey',spaceFreeze:'space:freeze',
+  exportFloorGlb:'space:floorGlb',
+  spaceSet:'space:set',spaceRehearse:'space:rehearse',stopSpace:'space:stop',agentPicture:'agent:picture',
+  spaceReuse:'stills:spaceReuse',
+  spaceReport:'stills:spaceReport',
+  frameAssessment:'stills:spaceReview',
   frameBoard:'stills:board',frameGenerate:'stills:generate',frameStop:'stills:stop',frameSelect:'stills:select',frameReceive:'stills:receive',
   controlBegin:'desk:control:begin',
   controlFrame:'desk:control:frame',
@@ -595,7 +604,7 @@ export interface VideoflowApi {
   switchDirectorRoute(thread:string,route:Route):Promise<DirectorThreadRecord>;
   correctDraft(thread:string,seq:number,canvas:string,body:string):Promise<ScriptDraft>;
   scriptDrafts(s:string,e:string,c:string):Promise<ScriptDraft[]>;
-  prepareStage(q:{seriesId:string;episodeId:string;canvasId:string;nodeId:string;seconds?:number}):Promise<{nodeId:string;sceneId:string}>;
+  prepareStage(q:{seriesId:string;episodeId:string;canvasId:string;nodeId:string;seconds?:number;route?:Route}):Promise<{nodeId:string;sceneId:string}>;
   logDirectorAction(thread:string,prompt:string,result:string,nodeId?:string):Promise<void>;
   listAgentInstances(): Promise<AgentInstanceRecord[]>;
   upsertAgentInstance(input: {
@@ -610,6 +619,7 @@ export interface VideoflowApi {
     clearSecret?: boolean;
   }): Promise<AgentInstanceRecord>;
   deleteAgentInstance(instanceId: string): Promise<boolean>;
+  testAgentConnection(instanceId:string):Promise<string>;
   detectAgentInstance(instanceId: string): Promise<AgentDetection>;
   listAgentModels(instanceId: string, passive?: boolean): Promise<AgentModelOption[]>;
   listDirectorThreads(seriesId: string, episodeId?: string | null): Promise<DirectorThreadRecord[]>;
@@ -642,7 +652,20 @@ export interface VideoflowApi {
   captureReviewFrame(req:ReviewRequest,fromPrevious:boolean):Promise<{assetPath:string;tail:{nodeId:string;signature:string;path:string}|null}>;
   publishDeskViews(opts:StagePublish):Promise<StageResult>;
   localDirector(choose?:boolean):Promise<string|null>;
+  directAgentPlay(opts:{scene:Stage3DScene;script:string;seconds:number;route:Route}):Promise<Score>;
   directPlay(opts:{scene:Stage3DScene;script:string;seconds:number}):Promise<{score:Score;model:string;notes:string[];proposal:string}>;
+  spaceLibrary(series:string):Promise<FrozenFloor[]>;
+  spacePhotos(q:SpaceScope,nodes?:string[]):Promise<SpacePhoto[]>;
+  spaceSurvey(q:SurveyRequest):Promise<FloorDraft>;
+  spaceFreeze(q:FloorRequest):Promise<FrozenFloor>;
+  exportFloorGlb(q:SpaceScope&{floorId:string;version:number},bytes:Uint8Array):Promise<string|null>;
+  spaceSet(q:SpaceScope&{floorId:string;version:number}):Promise<SpaceResult>;
+  spaceRehearse(q:RehearsalRequest):Promise<SpaceResult>;
+  stopSpace():Promise<void>;
+  agentPicture(q:DirectorImage):Promise<DirectorImageResult>;
+  reuseSpaceFrames(q:FrameScope):Promise<import('./keyframes').StillVersion[]>;
+  exportSpaceReport(q:FrameScope):Promise<string|null>;
+  assessSpatialImage(scope:FrameScope&{key:string},version:string,route:Route):Promise<import('./keyframes').SpatialReview>;
   frameBoard(scope:FrameScope):Promise<StillBoard>;
   generateStill(options:StillRequest):Promise<StillVersion>;
   stopStill():Promise<void>;

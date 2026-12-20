@@ -258,8 +258,16 @@ export function validatePerformance(scene: Stage3DScene, score: Score) {
     if (action.kind === 'move' && action.to?.some((v) => Math.abs(v) > 200))
       issues.add('走位坐标超出片场范围');
     if (action.kind === 'move' && !action.to) issues.add('请填写走位终点');
-    if (action.kind === 'move' && performers.find((a) => a.id === action.actorId)?.pose === 'seated')
-      issues.add('坐姿演员应先起身，桌边调度请用探身');
+    if(action.kind==='pivot'&&action.yaw===undefined)issues.add('转身需要明确目标朝向');
+    if(['move','rise','sit'].includes(action.kind)){
+      const change=score.actions.filter(b=>b.actorId===action.actorId&&b!==action&&['rise','sit'].includes(b.kind)&&endOf(b)<=action.start+.0001).sort((a,b)=>b.start-a.start)[0];
+      const seated=change?change.kind==='sit':performers.find(a=>a.id===action.actorId)?.pose==='seated';
+      if(action.kind==='move'&&seated)issues.add('坐姿演员应先起身，桌边调度请用探身');
+      if(action.kind==='rise'&&!seated)issues.add('起身前演员需要处于坐姿');
+      if(action.kind==='sit'&&seated)issues.add('演员已经入座');
+      if(score.actions.some(b=>b!==action&&b.actorId===action.actorId&&['move','rise','sit'].includes(b.kind)&&
+        b.start<endOf(action)-.001&&action.start<endOf(b)-.001))issues.add('走位和起坐时间不能重叠');
+    }
     if (
       ['move', 'lean', 'sign', 'pick', 'put', 'pass', 'receive', 'file', 'close'].includes(action.kind) &&
       score.actions.some(

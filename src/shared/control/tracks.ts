@@ -9,6 +9,7 @@ const V = T.Vector3;
 const xyz = (v: T.Vector3) => v.toArray().map((x) => +x.toFixed(6)) as Vec3;
 const rounded = (x: number) => +x.toFixed(2);
 export function depthWindow(cam: Take) {
+  if(cam.officeRange)return {near:.06,far:cam.officeRange};
   const focus = new V(...cam.pos).distanceTo(new V(...cam.target));
   const radius = Math.min(2.8, Math.max(0.2, focus * (focus < 1.5 ? 0.36 : 0.57)));
   return { near: Math.max(0.003, focus - radius), far: focus + radius };

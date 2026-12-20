@@ -41,7 +41,7 @@ export function handGoal(
   const hand = left ? 'left' : 'right',
     side = left ? 1 : -1;
   const props = score.stationery;
-  const seated = actor.pose === 'seated';
+  const seated=body.seat>.5;
   const h = actor.scale[1];
   const neutral = add3(
     body.pos,
@@ -50,13 +50,18 @@ export function handGoal(
       vecScale([side * 0.246, 0.684, 0.11 + side * 0.17 * Math.cos(body.stride * Math.PI) * body.speed], h),
     ),
   );
-  let tip = seated ? add3(body.pos, yawed(body.yaw, vecScale([side * 0.164, 0.8, 0.426], h))) : neutral;
+  let tip = mix3(neutral,add3(body.pos, yawed(body.yaw, vecScale([side * 0.164, 0.8, 0.426], h))),body.seat);
+  if(actor.seatId){
+    const swivel=Math.abs(Math.sin((body.seatYaw-actor.rot[1])/2));
+    const lap=add3(body.pos,yawed(body.yaw,vecScale([side*.175,.593,.349],h)));
+    tip=mix3(tip,lap,swivel*body.seat);
+  }
   let contact: string | undefined,
-    curl = seated ? 0.1 : 0.53,
+    curl = .53-.43*body.seat,
     hold = 0,
     point = false;
   let angle = body.yaw,
-    pitch = seated ? 0.18 : 1.31;
+    pitch = 1.31-1.13*body.seat;
   function aim(at: Vec3, weight: number, arcHeight: number, tag: string, clasp = 0) {
     if (weight < 0.0001) return;
     const p = mix3(tip, at, weight);

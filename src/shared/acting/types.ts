@@ -3,6 +3,9 @@ const label = z.string().trim().min(1).max(256);
 const xyz = z.tuple([z.number(), z.number(), z.number()]);
 export const verbs = [
   'move',
+  'pivot',
+  'rise',
+  'sit',
   'gaze',
   'lean',
   'nod',
@@ -26,12 +29,16 @@ export const cueSchema = z.object({
   targetId: label.optional(),
   hand: z.enum(['left', 'right']).optional(),
   to: xyz.optional(),
+  yaw: z.number().min(-Math.PI).max(Math.PI).optional(),
   value: z.number().min(-80).max(80).optional(),
   note: z.string().max(500).optional(),
 });
 export type Cue = z.infer<typeof cueSchema>;
 export const verbLabel: Record<Cue['kind'], string> = {
   move: '走到',
+  pivot: '转身',
+  rise: '起身',
+  sit: '坐下',
   gaze: '看向',
   lean: '探身',
   nod: '点头',

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import {
   Box,
+  MapPinned,
+  ImagePlus,
   ClipboardCheck,
   ChevronUp,
   FolderOpen,
@@ -40,6 +42,8 @@ import { CanvasWorkspace } from './canvas/CanvasWorkspace';
 import { NodeInspectorDrawer } from './canvas/NodeInspectorDrawer';
 import { StoryboardView } from './canvas/StoryboardView';
 import FrameDesk from './director/FrameDesk';
+import {SpaceLab} from './space/SpaceLab';
+import type {SpaceLaunch} from '@shared/space/types';
 import { DirectorPanel } from './DirectorPanel';
 import { TimelineEditor } from './TimelineEditor';
 import { VideoFlowMark } from './TopTabBar';
@@ -148,6 +152,7 @@ export function EpisodeWorkspace({
   onNotify: (msg: string) => void;
 }) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [lab,openLab]=useState<SpaceLaunch>();
   const [stillNode,showStill]=useState<string>();
   const block=stillNode?canvas.nodes.find(n=>n.id===stillNode)?.shotMeta?.blocking:undefined;
   const [storyboardOpen, setStoryboardOpen] = useState(false);
@@ -516,6 +521,13 @@ export function EpisodeWorkspace({
 
   return (
     <ReactFlowProvider>
+      {lab&&<SpaceLab scope={{seriesId:detail.series.id,episodeId:episode.id,canvasId:canvas.id}}
+        options={lab} nodes={canvas.nodes} roles={detail.entities.filter(e=>e.kind==='Character').map(e=>e.name)}
+        close={()=>openLab(undefined)} settings={()=>{openLab(undefined);sessionStorage.setItem('vf.settings.open','agents');onOpenSettings?.()}}
+        picture={id=>{void onRefreshEpisodeAndCanvas().then(()=>handleFocusNode(id)).catch(e=>onNotify(String(e)))}}
+        opened={(r,play)=>{openLab(undefined);void onRefreshEpisodeAndCanvas().then(()=>{
+           setSelectedNodeId(r.nodeId);handleOpenWorkbenchFromCanvas('stage3d',{sceneId:r.sceneId,command:play?'perform':undefined});
+        }).catch(e=>onNotify(String(e)))}}/>}
       {block?.control&&<FrameDesk key={block.control.release}
         scope={{seriesId:detail.series.id,episodeId:episode.id,canvasId:canvas.id,sceneId:block.view.sceneId,release:block.control.release}}
         initial={block.control.shot} close={()=>showStill(undefined)} onChanged={()=>void onRefreshEpisodeAndCanvas()} onReview={openReview}
@@ -823,6 +835,12 @@ export function EpisodeWorkspace({
 
               <div className="my-0.5 h-px w-6 shrink-0 bg-[var(--line-shell)]" />
 
+              {(['space','image'] as const).map((kind,i)=><button key={kind} type="button" onClick={()=>{
+                 const n=canvas.nodes.find(v=>v.id===selectedNodeId);
+                 openLab({mode:kind,sources:n?.kind==='Image'&&n.outputPath?[n.id]:[],scriptId:n&&['Script','Text'].includes(n.kind)?n.id:undefined});
+              }} className="flex w-[48px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 hover:bg-[var(--bg-hover)]" style={{color:'var(--ink-secondary)'}}>
+                {i?<ImagePlus size={18}/>:<MapPinned size={18}/>}<span className="whitespace-nowrap text-[10px] leading-tight">{i?'Agent 生图':'空间还原'}</span>
+              </button>)}
               {(
                 [
                   { id: 'stage3d', label: '3D 场景', Icon: Box },
@@ -921,6 +939,7 @@ export function EpisodeWorkspace({
                 command={stageCommand}
                 {...stageInputs}
                 onPublished={id=>{runDeskAction(undefined);void onRefreshEpisodeAndCanvas().then(()=>handleFocusNode(id))}}
+                onSpace={(floorId,version,script,seconds)=>openLab({mode:'space',floorId,version,script,seconds})}
                 onReview={openReview}
                 onArrange={snapshotId=>{
                   setSnapshotForReview(snapshotId);
@@ -1016,6 +1035,7 @@ export function EpisodeWorkspace({
                       onExternalPanelChange={setExternalPanel}
                       onOpenWorkbench={handleOpenWorkbenchFromCanvas}
                       onStill={showStill}
+                      onStudioTask={openLab}
                       onHistoryStateChange={setHistoryState}
                       historyActionRef={historyActionRef}
                       previewsByNode={previewsByNode}
@@ -1181,6 +1201,7 @@ export function EpisodeWorkspace({
                     onStage={(id,refs)=>handleOpenWorkbenchFromCanvas('stage3d',{sceneId:id,command:refs?'references':'perform'})}
                     onReview={openReview}
                     onSettings={onOpenSettings}
+                    onStudioTask={openLab}
                     detail={detail}
                     episodeId={episode.id}
                     canvasId={activeCanvasId}
@@ -1263,6 +1284,7 @@ export function EpisodeWorkspace({
                     onStage={(id,refs)=>handleOpenWorkbenchFromCanvas('stage3d',{sceneId:id,command:refs?'references':'perform'})}
                     onReview={openReview}
                     onSettings={onOpenSettings}
+                    onStudioTask={openLab}
                     detail={detail}
                     episodeId={episode.id}
                     canvasId={activeCanvasId}

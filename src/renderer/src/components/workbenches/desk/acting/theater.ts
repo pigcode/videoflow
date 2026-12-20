@@ -48,6 +48,10 @@ export class Theater {
       if (actor.kind === 'character') {
         hidden.add(actor.id);
         const rig = new Performer(actor, this.cast.length, score.style === 'clay');
+        if(actor.seatId){
+          const chair=this.world.pieces.get('chair-'+actor.seatId)?.root;
+          if(chair)this.live.add(chair);
+        }
         this.cast.push(rig);
         this.live.add(rig.root);
         const binding = actor.rig;
@@ -84,6 +88,8 @@ export class Theater {
     const state = { ...this.state, camera: cam };
     const reports = this.cast.map((actor, i) => {
       const pose = actor.solve(state, this.score, time, q);
+      const chair=actor.actor.seatId&&this.world.pieces.get('chair-'+actor.actor.seatId)?.root;
+      if(chair)chair.rotation.y=pose.pose.seatYaw;
       this.marks[i].root.visible = helpers;
       if (helpers) this.marks[i].update(pose);
       return pose;

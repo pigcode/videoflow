@@ -130,7 +130,7 @@ export function planShots(
         tail,
         offset,
         length,
-        mode: mode === 'auto' ? (insert || (contact && !/抬眼|回话/.test(name)) ? 'depth' : 'pose') : mode,
+        mode: mode === 'auto' ? (scene.space || insert || (contact && !/抬眼|回话/.test(name)) ? 'depth' : 'pose') : mode,
       });
       start = end;
     }

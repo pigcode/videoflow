@@ -65,6 +65,7 @@ export interface StudioNodeData extends Record<string, unknown> {
   onRenameFrame?: (nodeId: string, title: string) => void;
   onOpenTimeline?: () => void;
   onStill?:(nodeId:string)=>void;
+  onStudioTask?:(arg:import('@shared/space/types').SpaceLaunch)=>void;
   onOpenStage3D?: (nodeId: string, sceneId: string, action?: 'sync' | 'actor' | 'model' | 'perform') => void;
   episodeId?: string;
   stageSources?: Array<{ id: string; title: string; path?: string }>;
@@ -732,7 +733,9 @@ const ImageNodeCard = memo(function ImageNodeCard({ data, selected }: NodeProps)
       selected={Boolean(selected)}
       widthClass="w-[252px]"
       icon={<ImageIcon className="h-3.5 w-3.5" />}
-      headerRight={node.stage3d?.role==='still'?<button className="nodrag vf-btn-dark px-2 py-0.5 text-[10px]" onClick={()=>nodeData.onOpenStage3D?.(node.id,node.stage3d!.sceneId)}>返回机位</button>:null}
+      headerRight={node.stage3d?.role==='still'?<button className="nodrag vf-btn-dark px-2 py-0.5 text-[10px]" onClick={()=>nodeData.onOpenStage3D?.(node.id,node.stage3d!.sceneId)}>返回机位</button>:nodeData.onStudioTask&&<button className="nodrag vf-btn-dark px-2 py-0.5 text-[10px]" title="调用已登录的 Agent 生图" onClick={e=>{
+       e.stopPropagation();nodeData.onStudioTask?.({mode:'image',targetId:node.id,prompt:node.prompt,sources:node.outputPath?[node.id]:[]});
+      }}>Agent 生图</button>}
       runLabel="生成"
     >
       <div

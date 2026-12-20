@@ -17,7 +17,7 @@ export const token = (x: string) => {
 export function poseKey(scene: Stage3DScene) {
   const { actors, lights, camera, cameras, environment, performance } = scene;
   return createHash('sha256')
-    .update(JSON.stringify({ actors, lights, camera, cameras, environment, performance }))
+    .update(JSON.stringify({ actors, lights, camera, cameras, environment, performance,space:scene.space }))
     .digest('hex');
 }
 export async function vault(

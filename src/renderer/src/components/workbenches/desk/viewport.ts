@@ -309,6 +309,7 @@ export class Viewport {
       if (
         mode === 'director' &&
         handle &&
+        !(focus?.kind==='object'&&stage.space&&stage.actors.some(n=>n.id===focus.id&&(n.fixture||n.seatId))) &&
         !busy &&
         (focus?.kind === 'camera' ? !stage.environment?.hideCameras : handle.visible)
       )
@@ -368,6 +369,7 @@ export class Viewport {
       m.badge.style.left = (1 + pos.x) * 50 + '%';
       m.badge.style.top = (1 - pos.y) * 50 + '%';
     }
+    this.world.cutaway(this.eye);
     this.renderer.render(this.world.scene, this.eye);
   }
   preview(cam?: Stage3DCamera) {

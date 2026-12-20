@@ -20,6 +20,7 @@ import { probeMedia, videoEncoderArgs } from '../media/ffmpeg';
 import { loadStage3DScene } from '../stage3d/service';
 import { jobGraph, documentComposite, dualControl, checkGraph, type Repair } from './graph';
 import { describe } from './describe';
+import {verifyBinding} from '../space/library';
 import { catalog, freezeAssets, infoOf, indexVersion, poseKey, releasePath } from './library';
 import weights from './weights.json';
 
@@ -208,6 +209,7 @@ export class TransferWriter {
         'experiments',
       ])
         await mkdir(join(pending, dir));
+      verifyBinding(scene);
       const key = poseKey(scene);
       const { style, assets, source } = await freezeAssets(root, scene, settings.style, pending);
       const [width, height] = renderSize(settings.aspect, settings.density);

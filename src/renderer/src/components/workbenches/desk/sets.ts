@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {officeObject} from '../../space/geometry';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import type { Stage3DActor, Stage3DScene, Vec3 } from '@shared/staging';
@@ -193,6 +194,7 @@ function alley(g: Architecture, color: string) {
 }
 
 export function solidGroup(a: Stage3DActor, scene: Stage3DScene) {
+  if(a.fixture&&scene.space)return officeObject(a,scene);
   const root = new T.Group();
   root.position.set(...a.pos);
   root.rotation.set(...a.rot);

@@ -59,6 +59,8 @@ function Header({ d, io, perform }: { d: Desk; io: DeskOutput; perform: () => vo
           <Clapperboard size={15} />
         </span>
         <strong>3D 导演台</strong>
+        {opts.onSpace&&<button className="vf-btn-dark text-[11px] px-2 py-1" style={{WebkitAppRegion:'no-drag'} as React.CSSProperties} title="空间与工位" onClick={()=>opts.onSpace?.(d.stage.space?.floor.id,d.stage.space?.floor.version)}>
+          {d.stage.space?'工位锁定 V'+d.stage.space.floor.version:'照片还原'}</button>}
         <input
           className="desk-title"
           placeholder="场景名称"

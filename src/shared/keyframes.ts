@@ -1,3 +1,4 @@
+import {spatialProjection,type Projection} from './space/projection';
 import { pointLabel, stationeryGuide } from './control/still-layout';
 import type { TransferRecord, ShotFiles } from './control/types';
 import type { ControlFrame } from './control/tracks';
@@ -21,8 +22,12 @@ export interface StillRecipe {
   height: number;
   detail: string;
   missing?: string[];
+  projection?:Projection;
 }
+export interface SpatialReview{verdict:'possible'|'mismatch'|'unclear';observations:string[];correction:string;agent:string;model:string;createdAt:string;hash:string;signature:string}
 export interface StillVersion {
+  spatialReview?:SpatialReview;
+  reused?:{release:string;id:string;identicalStill:boolean};
   id: string;
   key: string;
   path: string;
@@ -107,7 +112,8 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
       return { p, face, hands, visible: face || count(p.pose_keypoints_2d) > 2 || hands.some((v) => v >= 5) };
     })
     .filter((x) => x.visible);
-  const insert = active.every((p) => !p.face) && active.some((p) => p.hands.some((n) => n >= 5));
+  const projection=spatialProjection(scene,first);
+  const insert = !projection&&active.every((p) => !p.face) && active.some((p) => p.hands.some((n) => n >= 5));
   const refs: StillRef[] = [{ kind: 'blocking', label: '白模构图', path: r.path + '/' + shot.still }];
   function reference(kind: 'portrait' | 'outfit' | 'set', label: string, id?: string) {
     const asset = r.assets.find((a) => a.kind === kind && a.actorId === id);
@@ -115,7 +121,8 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
       refs.push({ kind, label, path: asset.path });
   }
   for (const a of active) if (a.face) reference('portrait', name(a.p.id) + '面部', a.p.id);
-  for (const a of active) if (a.face || insert) reference('outfit', name(a.p.id) + '服装', a.p.id);
+  if(projection)reference('set','场景材质和自然光，不要重置拍摄视角');
+  for (const a of active) if (a.face || insert||projection) reference('outfit', name(a.p.id) + '服装', a.p.id);
   if (!insert) reference('set', '场景光线和材质');
   const missing = active
     .filter((a) => a.face || insert)
@@ -160,6 +167,7 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
   const prompt = [
     '将图 1 中的三维白模构图转换成单张真实电影摄影定帧。完整保留图 1 的画幅、焦距感、俯仰角、画外裁切、留白和人物左右位置。用真人和真实材质替换模型。',
     refText(refs),
+    projection?.summary,
     '只呈现本镜起点的瞬间，不提前演完下一步。' +
       (insert
         ? '桌面动作插入镜头，保持画外裁切，禁止额外加入人脸。'
@@ -181,7 +189,7 @@ export function frameRecipe(r: TransferRecord, shot: ShotFiles, first: ControlFr
     height: h,
     refs,
     prompt,
-    detail,
+    detail,projection,
     missing,
   };
 }

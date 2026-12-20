@@ -2,11 +2,14 @@ import { ipcMain, nativeImage, dialog } from 'electron';
 import { join } from 'node:path';
 import { readdir, stat, readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { routingSchema } from '@shared/director-choice';
 import { IPC } from '@shared/ipc';
 import type { DirectorRuntime } from '../director/runtime';
 import type { VideoFlowDb } from '../db';
 import type { ProviderRegistry } from '../providers/registry';
 import type { StudioStore } from '../studio/store';
+import { spaceReport } from '../space/report';
+import { writeFileAtomic } from '../studio/store';
 import { FrameService } from './service';
 
 const id = z
@@ -49,6 +52,32 @@ export function registerFrames(
     owner.once('destroyed', stop);
     try {
       return await service.generate(owner.id, make.parse(raw));
+    } finally {
+      owner.removeListener('destroyed', stop);
+    }
+  });
+  ipcMain.handle(IPC.spaceReuse, (_, raw) => service.reuse(scope.parse(raw)));
+  ipcMain.handle(IPC.spaceReport, async (_, raw) => {
+    const q = scope.parse(raw);
+    const { root, r } = await service.source(q, true);
+    if (!r.source.space) throw Error('请先从空间片场排演');
+    const path = await dialog.showSaveDialog({
+      title: '导出空间审片页',
+      defaultPath: '空间走位-' + r.id.slice(-6) + '.html',
+      filters: [{ name: '离线审片页', extensions: ['html'] }],
+    });
+    if (path.canceled || !path.filePath) return null;
+    if (!/\.html$/i.test(path.filePath)) throw Error('请选择 HTML 文件名');
+    await writeFileAtomic(path.filePath, await spaceReport(root, r, await service.board(q)));
+    return path.filePath;
+  });
+  ipcMain.handle(IPC.frameAssessment, async (e, raw, version, route) => {
+    const q = item.parse(raw),
+      owner = e.sender;
+    const stop = () => service.cancel(owner.id);
+    owner.once('destroyed', stop);
+    try {
+      return await service.review(owner.id, q, q.key, id.parse(version), routingSchema.parse(route));
     } finally {
       owner.removeListener('destroyed', stop);
     }

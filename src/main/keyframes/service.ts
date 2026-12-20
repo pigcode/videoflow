@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { parseObject } from '@shared/space/types';
+import type { Route } from '@shared/director-choice';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import type { DirectorRuntime } from '../director/runtime';
@@ -18,7 +21,7 @@ import {
 import type { ControlFrame } from '@shared/control/tracks';
 import type { TransferRecord } from '@shared/control/types';
 import type { CanvasMutationOp } from '@shared/studio-types';
-import { checkAssets, release } from '../control/library';
+import { catalog, checkAssets, release } from '../control/library';
 import { assessShot } from '../continuity/gate';
 import {
   resolveAssetAbsPath as abs,
@@ -114,11 +117,130 @@ export class FrameService {
     }
     return { scope: q, name: r.name, rows };
   }
+  async reuse(q: FrameScope) {
+    const { root, r } = await this.source(q, true);
+    if (!r.source.space) throw Error('请选择已锁定的空间镜头');
+    const rows = (await this.board(q)).rows;
+    const todo = new Set(rows.filter((row) => !row.versions.length && !row.current).map((row) => row.key));
+    const results: StillVersion[] = [];
+    const refs = (v: TransferRecord) =>
+      JSON.stringify(v.assets.map((a) => [a.actorId, a.kind, a.sha256]).sort());
+    const doc = await this.store.getCanvas(q.seriesId, q.episodeId, q.canvasId);
+    for (const info of (await catalog(root)).history) {
+      if (!todo.size) break;
+      if (
+        info.id === r.id ||
+        info.episodeId !== r.episodeId ||
+        info.sceneId !== r.sceneId ||
+        info.signature !== r.signature ||
+        info.width !== r.width ||
+        info.height !== r.height ||
+        info.performanceId !== r.performanceId
+      )
+        continue;
+      const before = await release(root, info.id);
+      if (
+        !before.source.space ||
+        before.source.space.floor.signature !== r.source.space.floor.signature ||
+        refs(before) !== refs(r)
+      )
+        continue;
+      const versionsThen = await versions(root, before);
+      if (!versionsThen.length) continue;
+      await checkAssets(root, before);
+      for (const shot of r.shots.filter((s) => todo.has(s.key))) {
+        const oldShot = before.shots.find(
+          (s) => s.key === shot.key && s.start === shot.start && s.end === shot.end && s.head === shot.head,
+        );
+        if (!oldShot) continue;
+        const previous = doc.nodes.find(
+          (n) =>
+            n.shotMeta?.blocking?.control?.release === before.id &&
+            n.shotMeta.blocking.control.shot === oldShot.key,
+        );
+        const prevChoices = versionsThen.filter((v) => v.key === shot.key);
+        const choice =
+          prevChoices.find((v) => v.path === previous?.shotMeta?.blocking?.keyframePath) ??
+          (prevChoices.length === 1 ? prevChoices[0] : undefined);
+        if (!choice) continue;
+        const frame = await recipeFor(root, r, shot.key);
+        const old = await recipeFor(root, before, shot.key);
+        if (JSON.stringify(old.projection) !== JSON.stringify(frame.projection)) continue;
+        const bytes = await readFile(abs(root, choice.path));
+        if (digest(bytes) !== choice.hash) throw Error('旧版候选已变化，请重新核对');
+        const same = !!r.files[shot.still] && r.files[shot.still] === before.files[oldShot.still];
+        const v = await this.save(
+          q,
+          { ...frame, prompt: choice.prompt, refs: choice.refs.length ? choice.refs : frame.refs },
+          bytes,
+          {
+            source: choice.source,
+            provider: choice.provider,
+            model: choice.model,
+            reused: { id: choice.id, release: before.id, identicalStill: same },
+            ...(same && choice.spatialReview ? { spatialReview: choice.spatialReview } : {}),
+          },
+        );
+        results.push(v);
+        todo.delete(shot.key);
+      }
+    }
+    return results;
+  }
+  async review(owner: number, q: FrameScope, key: string, versionId: string, route: Route) {
+    if (!this.director) throw Error('请先配置视觉 Agent');
+    if (this.running.has(owner)) throw Error('请等待当前任务完成');
+    const abort = new AbortController();
+    this.running.set(owner, abort);
+    try {
+      const { root, r } = await this.source(q, true);
+      const recipe = await recipeFor(root, r, key);
+      const loc = recipe.projection;
+      if (!loc) throw Error('只有已绑定空间的定帧支持工位复核');
+      const v = (await versions(root, r)).find((x) => x.key === key && x.id === versionId);
+      if (!v || (await sha256File(abs(root, v.path))) !== v.hash) throw Error('候选图文件有变化，请核对');
+      const prompt = [
+        '你是短剧场记。图一是锁定机位的3D预演，图二是该时刻的真人候选。请严谨比较人物位置和数量、固定家具、窗与玻璃隔断方向、桌上屏幕、视线以及遮挡关系。不能依据照片推断画外内容。',
+        loc.summary,
+        '指出任何挪动、缺少、左右反转，区分明显错误和单纯材质差异。不能确认时标记 unclear。只输出 JSON，verdict 明显错位用 mismatch，大体吻合用 possible，证据不足用 unclear。',
+        '{"verdict":"possible","observations":["至少一条具体中文观察"],"correction":"针对本镜的精简重绘建议"}',
+      ].join('\n');
+      const response = await this.director.focused(
+        route,
+        prompt,
+        [abs(root, recipe.refs[0].path), abs(root, v.path)],
+        AbortSignal.any([abort.signal, AbortSignal.timeout(180000)]),
+      );
+      const assessment = z
+        .object({
+          verdict: z.enum(['possible', 'mismatch', 'unclear']),
+          observations: z.array(z.string().min(1).max(560)).min(1).max(12),
+          correction: z.string().max(1700),
+        })
+        .parse(parseObject(response.answer));
+      abort.signal.throwIfAborted();
+      const result = {
+        ...assessment,
+        agent: response.agent,
+        model: response.model,
+        hash: v.hash,
+        signature: loc.hash,
+        createdAt: new Date().toISOString(),
+      };
+      await this.store.withSeriesLock(q.seriesId, async () => {
+        if ((await sha256File(abs(root, v.path))) !== v.hash) throw Error('复核期间候选内容已变化');
+        await writeJsonAtomic(abs(root, dir(r) + '/' + v.id + '.json'), { ...v, spatialReview: result });
+      });
+      return result;
+    } finally {
+      this.running.delete(owner);
+    }
+  }
   async save(
     q: FrameScope,
     recipe: StillRecipe,
     bytes: Buffer,
-    meta: Pick<StillVersion, 'provider' | 'model' | 'source'>,
+    meta: Pick<StillVersion, 'provider' | 'model' | 'source' | 'reused' | 'spatialReview'>,
   ) {
     const { root, r } = await this.source(q);
     const { ext, width, height } = checkFrameImage(bytes, this.inspect, recipe);

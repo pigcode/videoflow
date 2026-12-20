@@ -214,12 +214,13 @@ export default function ActingStudio({ d, close }: { d: Desk; close: () => void 
   }, [playing, loop, rate, score.seconds, score.dialogue, problem]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (transfer) return;
+      if (transfer || document.querySelector('.space-lab, .vf-pick')) return;
       const el = e.target as HTMLElement;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         if (!task) close();
+        else if (task === 'Agent 正在排演') void window.videoflow.stopSpace();
         else if (task.startsWith('导出') && progress < 0.94) stop.current = true;
         return;
       }
@@ -270,7 +271,7 @@ export default function ActingStudio({ d, close }: { d: Desk; close: () => void 
         next.actions.findIndex((a) => a.kind === 'sign' || a.kind === 'move'),
       ),
     );
-    d.setScene({ performance: { ...next, dialogue: score.dialogue } });
+    d.setScene({ performance: { ...next, dialogue: next.script.trim() === score.script.trim() ? score.dialogue : undefined } });
     setScript(next.script);
     setView('stage');
     show(false);
@@ -494,6 +495,9 @@ export default function ActingStudio({ d, close }: { d: Desk; close: () => void 
           <div>
             <LoaderCircle className="animate-spin" size={19} />
             <strong>{progress >= 0.94 && task.includes('视频') ? '正在封装视频' : task}</strong>
+            {task === 'Agent 正在排演' && (
+              <button className="act-btn" onClick={() => void window.videoflow.stopSpace()}>取消</button>
+            )}
             {task.startsWith('导出') && (
               <>
                 <progress max={1} value={progress} />

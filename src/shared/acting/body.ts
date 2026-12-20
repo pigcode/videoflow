@@ -86,15 +86,20 @@ export class Performer {
     const prefix = 'Cast' + (index + 1);
     this.root.name = prefix;
     const b = (this.bones = armature(this.root, prefix));
-    const first = index % 2 === 0;
-    const style = first ? dressMaterials.cool : dressMaterials.warm;
+    const first = actor.wardrobe?actor.wardrobe.hair==='short':index%2===0;
+    const style = {...(first?dressMaterials.cool:dressMaterials.warm)};
+    if(actor.wardrobe){
+      style.cloth=actor.wardrobe.cloth;
+      style.edge='#'+new T.Color(style.cloth).multiplyScalar(.72).getHexString();
+      style.dark=first?'#283748':'#735e54';
+    }
     const face = first ? '#f1dec2' : '#fae5ce';
     this.skin = dress(b, style, face);
     this.skin.name = prefix + '_Skin';
     this.root.add(this.skin);
     this.skeleton = new T.Skeleton(Object.values(b));
     this.skin.bind(this.skeleton);
-    addFeatures(b, first, face, style.edge, decorated);
+    addFeatures(b, first, face, style.edge, decorated,actor.wardrobe);
   }
   private look(scene: Stage3DScene, score: Score, time: number, s: CastSample, q: TableSample | null) {
     const b = this.bones;
@@ -140,7 +145,7 @@ export class Performer {
   private leg(name: Limb, s: CastSample, base: T.Quaternion, height: number) {
     const side = name === 'Left' ? 1 : -1;
     const b = this.bones,
-      seated = this.actor.pose === 'seated';
+      seat = s.seat;
     let lift = 0,
       offset = 0;
     if (s.gait) {
@@ -156,9 +161,9 @@ export class Performer {
     }
     const foot = vector(s.pos).add(
       new T.Vector3(
-        side * (seated ? 0.123 : 0.098) * height,
+        side * blend(.098,.123,seat)*height,
         (0.082 + 0.085 * lift) * height,
-        seated ? (0.44 + 0.036 * side) * height : 0.016 * height + offset,
+        blend(.016*height+offset,(.44+.036*side)*height,seat),
       ).applyQuaternion(base),
     );
     const hip = b[name + 'UpLeg'];
@@ -219,6 +224,7 @@ export class Performer {
     height: number,
     contacts: Contact[],
     table: TableSample | null,
+    seat:number,
   ) {
     const b = this.bones,
       side = name === 'Left' ? 1 : -1;
@@ -235,7 +241,7 @@ export class Performer {
     const dist = here(shoulder).distanceTo(wrist) / height;
     const reach = clamp((dist - 0.44) / 0.23, 0, 1);
     clavicle.rotation.set(0, -side * 0.39 * reach, -side * 0.046 * reach);
-    const outward = this.actor.pose === 'seated' ? 1 : 0.21;
+    const outward=blend(.21,1,seat);
     const pole = new T.Vector3(side * outward, -0.9, -0.81).applyQuaternion(base);
     limb(
       shoulder,
@@ -264,7 +270,7 @@ export class Performer {
   solve(scene: Stage3DScene, score: Score, time: number, q: TableSample | null): PoseReport {
     const s = castAt(scene, score, this.actor, time);
     const h = this.actor.scale[1],
-      seated = this.actor.pose === 'seated';
+      seat = s.seat;
     const b = this.bones,
       lean = degToRad(s.lean);
     const base = rotate(0, s.yaw);
@@ -273,11 +279,11 @@ export class Performer {
     this.root.quaternion.copy(base);
     b.Hips.position.set(
       s.sway,
-      (seated ? 0.538 : 0.904) +
+      blend(.904,.538,seat) +
         s.breath -
         0.024 * s.speed -
         0.035 * s.speed * Math.cos(s.stride * Math.PI) ** 2,
-      seated ? Math.max(0, lean) * 0.075 : 0,
+      seat*Math.max(0,lean)*.075,
     );
     b.Hips.rotation.set(0.4 * lean, 0.51 * s.shift, -s.sway * 0.5);
     b.Spine.rotation.set(0.37 * lean, s.shift * 0.39, -s.shift * 0.39);
@@ -286,7 +292,7 @@ export class Performer {
     const contacts: Contact[] = [];
     for (const side of SIDES) {
       this.leg(side, s, base, h);
-      this.arm(side, handGoal(scene, score, this.actor, s, time, side === 'Left', q), base, h, contacts, q);
+      this.arm(side, handGoal(scene, score, this.actor, s, time, side === 'Left', q), base, h, contacts, q,s.seat);
     }
     this.root.updateMatrixWorld(true);
     this.skeleton.update();

@@ -28,6 +28,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import {studioIntent,type SpaceLaunch} from '@shared/space/types';
 import { AgentPicker } from './director/AgentPicker';
 import {
   activeIntent,
@@ -274,10 +275,12 @@ export function DirectorPanel({
   onStage,
   onReview,
   onSettings,
+  onStudioTask,
 }: {
   onStage?: (id: string, references?: boolean) => void;
   onReview?: (id: string) => void;
   onSettings?: () => void;
+  onStudioTask?:(options:SpaceLaunch)=>void;
   detail: SeriesDetail;
   episodeId: string;
   canvasNodes: CanvasNode[];
@@ -515,6 +518,16 @@ export function DirectorPanel({
     setEvents([]);
   };
 
+  const launchStudio=async(kind:SpaceLaunch['mode'],text:string,scriptId?:string)=>{
+    if(!onStudioTask||running)return;
+    try{
+      const thread=await ensureThread();
+      const sources=attachSelectedNode&&selectedNode?.kind==='Image'&&selectedNode.outputPath?[selectedNode.id]:[];
+      const script=scriptId??(selectedNode?.kind==='Script'?selectedNode.id:undefined);
+      onStudioTask({mode:kind,route:pickedRoute,prompt:text,scriptId:script,sources,thread});
+      setPrompt('');setSlashOpen(false);
+    }catch(e){setStartError(String(e))}
+  };
   async function action(kind: 'rehearse' | 'stills', text: string, id?: string) {
     if (running) return;
     setStartError('');
@@ -552,7 +565,10 @@ export function DirectorPanel({
         progress,
         () => cancel.current,
         secs ? Number(secs[1]) : undefined,
+        pickedRoute,
+        onStudioTask ? (launch) => onStudioTask({ ...launch, thread:tid }) : undefined,
       );
+      if(!res)return;
       await onCanvasRefresh();
       if (cancel.current) return;
       await window.videoflow.logDirectorAction(
@@ -587,6 +603,8 @@ export function DirectorPanel({
       const text = (overrideText ?? prompt).trim();
       if (!text || running) return;
       const kind = activeIntent(text, overrideText ? 'chat' : creation);
+      const task=studioIntent(text);
+      if(onStudioTask&&task&&creation!=='rehearse'&&creation!=='stills'&&kind!=='script'&&kind!=='stills')return launchStudio(task,text);
       if (kind === 'rehearse' || kind === 'stills') {
         return action(kind, text, creation === 'rehearse' ? currentScript?.id : undefined);
       }
@@ -641,7 +659,7 @@ export function DirectorPanel({
     },
     [
       attachSelectedNode,
-      creation,
+      creation,onStudioTask,launchStudio,
       currentScript,
       lock,
       facts,
@@ -1148,6 +1166,14 @@ export function DirectorPanel({
             return <ToolEventCard key={ev.seq} ev={ev} nodes={canvasNodes} onFocusNode={onFocusNode} />;
           }
           if (ev.kind === 'notice') {
+            if(p.imageRequest&&p.canvasId===(canvasId||'main')&&onStudioTask){
+               const offer=p.imageRequest as {nodeId:string;agent:string;sources:string[];route:Route};
+               const node=canvasNodes.find(n=>n.id===offer.nodeId&&n.kind==='Image');
+               return <div className="wf-actions" key={ev.seq}>
+                  <span>{String(p.message||'')}</span>
+                  <button disabled={!node||running} onClick={()=>onStudioTask({mode:'image',targetId:offer.nodeId,route:offer.route,sources:offer.sources,
+                      prompt:node?.prompt,thread:ev.threadId})}>核对并用 {offer.agent} 生图</button></div>
+            }
             return (
               <div
                 key={ev.seq}
@@ -1374,6 +1400,11 @@ export function DirectorPanel({
               ))}
             </div>
           </div>
+          {onStudioTask&&<div className="wf-actions wf-studio-launch">
+            <button type="button" disabled={running} onClick={()=>void launchStudio('space',prompt,currentScript?.id)}><Box size={13}/>空间与工位</button>
+            <button type="button" disabled={running} onClick={()=>void launchStudio('image',prompt)}><ImageIcon size={13}/>Agent 生图</button>
+            {selectedNode?.kind==='Image'&&attachSelectedNode&&selectedNode.outputPath&&<span>将附上所选图片</span>}
+          </div>}
           {creation === 'script' && (
             <>
               <div className="wf-compose-row">
@@ -1613,7 +1644,7 @@ export function DirectorPanel({
                   type="button"
                   onClick={() =>
                     phase
-                      ? (cancel.current = true)
+                      ? (cancel.current = true, void window.videoflow.stopSpace())
                       : activeThreadId && void window.videoflow.interruptDirectorRun(activeThreadId)
                   }
                   className="vf-btn-dark h-7 rounded-lg px-2.5 text-[11px]"

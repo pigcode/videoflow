@@ -1,3 +1,4 @@
+import { scriptSpace, type SpaceLaunch } from '@shared/space/types';
 import type { FrameScope } from '@shared/keyframes';
 import type { SeriesDetail } from '@shared/studio-types';
 import { nearestRatio, uid } from '@shared/stage-tools';
@@ -18,6 +19,8 @@ export async function openSequence(
   note: (s: string) => void,
   stopped: () => boolean,
   seconds?: number,
+  route?:import('@shared/director-choice').Route,
+  studio?: (launch:SpaceLaunch)=>void,
 ) {
   const api = window.videoflow;
   const { seriesId: s, episodeId: e, canvasId: c } = q;
@@ -55,14 +58,29 @@ export async function openSequence(
       scene.performance.script.trim() !== (input.textContent || input.prompt || '').trim() ||
       (seconds !== undefined && seconds !== scene.performance.seconds))
   ) {
+    if(studio){
+      const floor=scene?.space?.floor??scriptSpace(input.textContent||input.prompt||'',await api.spaceLibrary(s));
+      if(floor){
+        if(stopped())throw Error('已停止排演');
+        studio({mode:'space',route,scriptId:input.id,floorId:floor.id,version:floor.version,seconds:seconds??scene?.performance?.seconds});
+        return;
+      }
+    }
     note('正在由剧本创建排演版本');
-    const created = await api.prepareStage({ ...q, nodeId: input.id, seconds });
+    const created = await api.prepareStage({ ...q, nodeId: input.id, seconds,route });
     nodeId = created.nodeId;
     sceneId = created.sceneId;
     scene = await api.loadStage3DScene(s, e, sceneId);
   }
   if (!scene || !nodeId || !sceneId || !scene.performance) throw new Error('请先选中剧本或已经排演的片场');
-  if (intent === 'rehearse') return { nodeId, sceneId };
+  if (intent === 'rehearse') {
+    if(scene.space&&studio&&fromScript){
+      const f=scene.space.floor;
+      studio({mode:'space',route,scriptId:picked?.id,floorId:f.id,version:f.version,seconds:seconds??scene.performance.seconds});
+      return;
+    }
+    return { nodeId, sceneId };
+  }
   if (stopped()) throw new Error('已停止排演');
   const ep = await api.getEpisode(s, e);
   const aspect = nearestRatio(ep.master.width, ep.master.height);

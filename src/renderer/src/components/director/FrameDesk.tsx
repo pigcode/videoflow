@@ -26,22 +26,21 @@ import {
 } from '@shared/keyframes';
 import { writerOnly } from '@shared/director-choice';
 import { createMediaUrl } from '@shared/ids';
+import { SpatialMarks } from './SpatialMarks';
 import { DirectorInteraction } from '../DirectorInteraction';
 import './frames.css';
 
 export const editOptions = (providers: ProviderConfigRecord[], agents: AgentInstanceRecord[]) => [
-  ...providers
-    .filter(supportsEdit)
-    .map((v) => ({
-      id: v.providerId,
-      label: v.label,
-      model: String(
-        v.config.imageModel ||
-          (v.kind === 'gemini' ? 'gemini-2.5-flash-image' : v.config.arkCompat ? '' : 'gpt-image-2'),
-      ),
-      info: v.config.baseUrl || v.kind,
-      agent: false,
-    })),
+  ...providers.filter(supportsEdit).map((v) => ({
+    id: v.providerId,
+    label: v.label,
+    model: String(
+      v.config.imageModel ||
+        (v.kind === 'gemini' ? 'gemini-2.5-flash-image' : v.config.arkCompat ? '' : 'gpt-image-2'),
+    ),
+    info: v.config.baseUrl || v.kind,
+    agent: false,
+  })),
   ...agents
     .filter((a) => a.enabled && !writerOnly(a.adapterId))
     .map((a) => ({
@@ -88,6 +87,9 @@ export default function FrameDesk({
   const [index, step] = useState(initial || '');
   const [modelOptions, setOptions] = useState<string[]>([]);
   const [pick, version] = useState<Record<string, string>>({});
+  const [markers, toggle] = useState(false);
+  const [reviewers, setReviewers] = useState<AgentInstanceRecord[]>([]);
+  const [inspector, inspect] = useState('');
   const [split, compare] = useState(false),
     [percent, slide] = useState(50);
   const [note, explain] = useState(initialNote),
@@ -109,6 +111,11 @@ export default function FrameDesk({
     r.versions.find((x) => x.path === r.current) ??
     r.versions[0];
   const selected = current ? chosen(current) : undefined;
+  const check = selected?.spatialReview;
+  const assessment =
+    check && check.signature === current?.projection?.hash && check.hash === selected?.hash
+      ? check
+      : undefined;
   const live = selected?.path ?? current?.current;
   const images = rows.flatMap((r) => r.versions);
   const routeInfo = choices.find((v) => v.id === route.providerId);
@@ -135,6 +142,13 @@ export default function FrameDesk({
         if (!mounted.current) return;
         const items = editOptions(p, a);
         setChoices(items);
+        const eligible = a.filter((v) => v.enabled && !writerOnly(v.adapterId));
+        setReviewers(eligible);
+        inspect(
+          eligible.find((x) => x.isDefault)?.instanceId ??
+            eligible.find((x) => x.adapterId === 'codex')?.instanceId ??
+            '',
+        );
         if (pref && items.some((i) => i.id === pref.providerId)) setRoute(pref);
         else if (pref) fail('默认图片服务已不可用，请手动选择。');
         else if (items.length && !items[0].agent)
@@ -265,6 +279,19 @@ export default function FrameDesk({
           <span>
             已选 {rows.filter((r) => r.current).length} / {rows.length}
           </span>
+          {current?.projection && (
+            <button
+              title="包含白模视频、已选真人定帧、工位名册和空间复核意见"
+              onClick={() =>
+                void run('正在打包空间走位与已选定帧', async () => {
+                  if (await api.exportSpaceReport(scope))
+                    tell('已导出空间审片页，包含完整工位信息、白模视频与已选定帧。');
+                })
+              }
+            >
+              导出空间审片
+            </button>
+          )}
           <button onClick={() => receive(false)} disabled={!current}>
             <FolderInput size={14} />
             批量导入
@@ -336,6 +363,11 @@ export default function FrameDesk({
                   {current.key} / {current.name}
                 </strong>
                 <i />
+                {current.projection && (
+                  <button aria-pressed={markers} onClick={() => toggle(!markers)}>
+                    工位投影
+                  </button>
+                )}
                 <button aria-pressed={!split} onClick={() => compare(false)}>
                   <ArrowLeftRight size={13} />
                   并排
@@ -348,6 +380,7 @@ export default function FrameDesk({
               <div className="kf-view" data-wipe={split && !!live}>
                 <figure>
                   <img src={url(current.refs[0].path)} alt="白模构图" />
+                  {markers && <SpatialMarks row={current} />}
                   <figcaption>白模</figcaption>
                 </figure>
                 <figure style={split && live ? { clipPath: 'inset(0 0 0 ' + percent + '%)' } : {}}>
@@ -360,6 +393,7 @@ export default function FrameDesk({
                       <button onClick={() => receive(true)}>导入本镜图片</button>
                     </div>
                   )}
+                  {markers && live && <SpatialMarks row={current} />}
                   <figcaption>{live === current.current && live ? '已选定帧' : '真人候选'}</figcaption>
                 </figure>
                 {split && live && (
@@ -534,6 +568,87 @@ export default function FrameDesk({
                   </button>
                 )}
               </div>
+              {current.projection && (
+                <div className="kf-location">
+                  <b>
+                    {current.projection.title} · V{current.projection.version}
+                  </b>
+                  <small>工位锁定 · {current.projection.hash.slice(0, 10)}</small>
+                  {selected?.reused && (
+                    <p>
+                      复用自同机位 ·{' '}
+                      {selected.reused.identicalStill ? '白模一致' : '投影相同，白模细节变化，需再次复核'}
+                    </p>
+                  )}
+                  {empty.length > 0 && (
+                    <button
+                      onClick={() =>
+                        void run('检查前版工位、相机和定妆参考', async () => {
+                          const imported = await api.reuseSpaceFrames(scope);
+                          await update();
+                          tell(
+                            imported.length
+                              ? '已复用 ' + imported.length + ' 张构图相同的图片，仅作为待审候选。'
+                              : '没有找到相同空间、构图、演员和时间点的已选图。',
+                          );
+                        })
+                      }
+                    >
+                      复用同机位候选
+                    </button>
+                  )}
+                  <p>投影十字来自白模。和右侧真人图上的桌面、屏幕与头部比对，检查位置偏差。</p>
+                  {assessment && (
+                    <>
+                      <b>
+                        {assessment.verdict === 'possible'
+                          ? '大致吻合'
+                          : assessment.verdict === 'mismatch'
+                            ? '发现空间偏差'
+                            : '建议人工核对'}{' '}
+                        · {assessment.agent}
+                      </b>
+                      {assessment.observations.map((v, i) => (
+                        <p key={i}>{v}</p>
+                      ))}
+                      {assessment.correction && (
+                        <button onClick={() => explain(assessment.correction)}>填入修订建议</button>
+                      )}
+                    </>
+                  )}
+                  {selected && (
+                    <details>
+                      <summary>导演查穿帮</summary>
+                      <select
+                        aria-label="空间复核 Agent"
+                        value={inspector}
+                        onChange={(e) => inspect(e.target.value)}
+                      >
+                        {reviewers.map((v) => (
+                          <option key={v.instanceId} value={v.instanceId}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p>发送当前白模、候选和投影说明，使用所选 Agent 的默认模型。复核不会替你批准镜头。</p>
+                      <button
+                        disabled={!inspector}
+                        onClick={() =>
+                          void run('正在复核 ' + current.key + ' 的空间位置', async () => {
+                            await api.assessSpatialImage({ ...scope, key: current.key }, selected.id, {
+                              instanceId: inspector,
+                            });
+                            await update();
+                            tell('已有复核意见，请查看空间偏差。');
+                          })
+                        }
+                      >
+                        发送两图并复核
+                      </button>
+                    </details>
+                  )}
+                </div>
+              )}
               {!!current.missing?.length && (
                 <div className="kf-advice">
                   缺少{current.missing.join('、')}。人物外形可能变化，建议先绑定参考。
@@ -614,7 +729,7 @@ export default function FrameDesk({
                     onDone={() => require((v) => v.filter((a) => a.requestId !== r.requestId))}
                   />
                 ))}
-                {busy.startsWith('正在生成') && (
+                {(busy.startsWith('正在生成') || busy.startsWith('正在复核')) && (
                   <button
                     onClick={() => {
                       cancel.current = true;
@@ -622,7 +737,7 @@ export default function FrameDesk({
                     }}
                   >
                     <StopCircle size={14} />
-                    停止出图
+                    {busy.startsWith('正在复核') ? '停止复核' : '停止出图'}
                   </button>
                 )}
               </>

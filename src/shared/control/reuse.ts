@@ -26,7 +26,8 @@ export function inheritStyle(s: Stage3DScene, entities: StoryEntity[], info?: Tr
     };
     return person;
   });
-  return { cast, set: info?.style.set, direction: info?.style.direction ?? '' };
+  return {cast,set:s.space?.floor.photos[0]?.path??info?.style.set,
+     direction:s.space?'使用同一楼层，同一工位。' +s.space.floor.survey.title+'。固定工位号只用于数据定位，不在画面写编号。':info?.style.direction??''};
 }
 // Recipients and roles are mapped by stage slot so the same blocking can be
 // reused with new actors. Never carry a different character's signature.

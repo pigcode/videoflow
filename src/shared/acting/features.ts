@@ -60,7 +60,7 @@ function lapel(parent: T.Object3D, color: string, v: Vec3[]) {
   m.castShadow = false;
   m.material.side = T.DoubleSide;
 }
-export function addFeatures(b: Bones, first: boolean, tint: string, edge: string, decorated: boolean) {
+export function addFeatures(b: Bones, first: boolean, tint: string, edge: string, decorated: boolean,outfit?:{glasses:boolean;badge:boolean}) {
   const skull = b.Head,
     dark = '#283038',
     hair = first ? '#39464c' : '#62483e';
@@ -113,11 +113,12 @@ export function addFeatures(b: Bones, first: boolean, tint: string, edge: string
     );
     sphere(skull, tint, [sign * 0.121, -0.018, 0], [0.017, 0.03, 0.022]);
     if (!decorated) continue;
-    if (first) {
+    if (outfit?.glasses??first) {
       const frame = add(skull, new T.TorusGeometry(0.038, 0.0038, 9, 36), dark, [sign * 0.045, 0.01, 0.14]);
       frame.scale.y = 0.774;
       line(skull, dark, [sign * 0.082, 0.016, 0.14], [sign * 0.127, 0.021, -0.012], 0.0033);
-    } else sphere(skull, '#d4a04a', [sign * 0.126, -0.05, 0.01], [0.008, 0.008, 0.008]);
+    } else if(!first) sphere(skull, '#d4a04a', [sign * 0.126, -0.05, 0.01], [0.008, 0.008, 0.008]);
+    if (first&&outfit&&!outfit.badge)continue;
     if (first)
       lapel(b.Chest, '#c9ddd8', [
         [sign * 0.018, 0.113, 0.13],
@@ -140,7 +141,7 @@ export function addFeatures(b: Bones, first: boolean, tint: string, edge: string
     }
   }
   if (!decorated) return;
-  if (first)
+  if (outfit?.glasses??first)
     arc(
       skull,
       dark,
@@ -176,7 +177,7 @@ export function addFeatures(b: Bones, first: boolean, tint: string, edge: string
       0.002,
     );
     sphere(b.Chest, '#c79b55', [0, 0.104, 0.145], [0.007, 0.012, 0.004]);
-  } else {
+  } else if(outfit?.badge??true) {
     for (const sign of [-1, 1]) {
       line(b.Chest, '#213542', [sign * 0.078, 0.182, 0.091], [sign * 0.053, 0.105, 0.14], 0.0055);
       line(b.Chest, '#213542', [sign * 0.053, 0.105, 0.14], [0, -0.06, 0.137], 0.0055);

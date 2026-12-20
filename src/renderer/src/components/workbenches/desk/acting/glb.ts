@@ -3,6 +3,10 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { takeAt } from '@shared/control/lens';
 import { tableAt } from '@shared/acting/step';
 import type { Theater } from './theater';
+import type { FrozenFloor } from '@shared/space/types';
+import { stageForFloor } from '@shared/space/take';
+import { officeObject } from '../../../space/geometry';
+import { disposeMeshes } from '../sets';
 
 type Part = 'position' | 'scale' | 'quaternion';
 type Channel = { key: Part; node: T.Object3D; values: Float32Array; changed: boolean };
@@ -49,6 +53,40 @@ async function write(root: T.Object3D, animations: T.AnimationClip[]) {
   if (!(data instanceof ArrayBuffer)) throw new Error('未生成二进制 GLB 动画');
   return new Uint8Array(data);
 }
+// Keep each fixture at its surveyed pivot. The view-dependent camera bay and
+// far skyline are shooting aids, outside the measured bounds of the room.
+function forExport(root: T.Object3D) {
+  root.visible = true;
+  root.traverse((node) => {
+    if (node.userData.exterior) node.visible = false;
+    if (node.userData.interior || node.userData.glazing) node.visible = true;
+  });
+  return root;
+}
+function identifyFloor(stage: T.Scene, f: FrozenFloor) {
+  stage.userData = {
+    unit: 'm',
+    version: f.version,
+    signature: f.signature,
+    length: f.survey.length,
+    depth: f.survey.depth,
+    height: f.survey.height,
+  };
+}
+export async function exportFloor(floor: FrozenFloor) {
+  const set = stageForFloor(floor, 'office', []);
+  const stage = new T.Scene();
+  stage.name = 'VideoFlow_Office_V' + floor.version;
+  identifyFloor(stage, floor);
+  try {
+    for (const actor of set.actors) stage.add(forExport(officeObject(actor, set)));
+    stage.updateMatrixWorld(true);
+    return await write(stage, []);
+  } finally {
+    disposeMeshes(stage);
+  }
+}
+
 export async function exportPlay(
   play: Theater,
   progress: (p: number) => void,
@@ -86,7 +124,10 @@ export async function exportPlay(
   // Export a stock glTF without editor helpers, instancing or private asset
   // URLs. Use a separate scene so only the active cast and set are included.
   stage.add(play.live, play.scenery);
-  const pieces = [...play.world.pieces.values()].map((p) => p.root).filter((r) => r.visible);
+  if (play.state.space) identifyFloor(stage, play.state.space.floor);
+  const pieces = [...play.world.pieces.values()]
+    .map((p) => p.root)
+    .filter((r) => (r.visible || r.userData.fixture) && r.parent !== play.live);
   const temporary: T.Material[] = [];
   const skins: { mesh: T.SkinnedMesh; parent: T.Object3D }[] = [];
   play.live.traverseVisible((o) => {
@@ -97,6 +138,10 @@ export async function exportPlay(
   for (const { mesh } of skins) stage.add(mesh);
   try {
     for (const r of pieces) {
+      if (r.userData.fixture && play.state.space) {
+        stage.add(forExport(r.clone(true)));
+        continue;
+      }
       r.updateWorldMatrix(true, true);
       r.traverseVisible((src) => {
         if (!(src instanceof T.Mesh)) return;

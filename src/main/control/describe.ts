@@ -1,3 +1,4 @@
+import {spatialProjection} from '@shared/space/projection';
 import { endOf, verbLabel, type Cue } from '@shared/acting/types';
 import type { Stage3DScene } from '@shared/staging';
 import type { ControlShot, TransferSettings } from '@shared/control/plan';
@@ -16,7 +17,8 @@ export function who(scene: Stage3DScene, id: string) {
 export function phrase(scene: Stage3DScene, a: Cue) {
   let target = a.targetId ? who(scene, a.targetId) : '';
   if (a.kind === 'move' && a.to) target = '指定位置';
-  if (a.kind === 'lean' && (a.value ?? 0) < 1) return who(scene, a.actorId) + '向后回坐';
+  if (a.kind === 'lean' && (a.value ?? 0) < 1) return who(scene, a.actorId) + (scene.space?'上身回正，保留脚下位置':'向后回坐');
+  if(a.kind==='relax'&&a.hand)return who(scene,a.actorId)+(a.hand==='left'?'左手':'右手')+'放松';
   const hand = a.hand ? (a.hand === 'left' ? '左手' : '右手') : '';
   return [who(scene, a.actorId), hand, verbLabel[a.kind], target].join('');
 }
@@ -55,7 +57,7 @@ export function describe(
     );
     return { actor, face, body, fingers, ps };
   });
-  const insert = roles.every((r) => !r.face);
+  const insert = !scene.space&&roles.every((r) => !r.face);
   if (insert && set)
     brackets[0] = picture(set) + ' 只参考桌面材质和光线，保持手部特写的景别，不扩成双人全景。';
   const item = (id: string, kind: AssetRef['kind']) =>
@@ -141,6 +143,7 @@ export function describe(
       (cameraMove ? '严格沿控制画面的运镜取景。' : '保持固定机位，不推拉。'),
     insert ? '桌面插入镜头，禁止新增脸部和画外人物。' : '保持人物身份、造型、相互朝向，不额外看镜头。',
     settings.style.direction,
+    scene.space?spatialProjection(scene,focus[0])?.summary:'',
     brackets.join(' '),
     direction,
     '控制视频从 0 秒计时。' + beats + '。不跳切，不镜像，不加字幕、水印或骨骼线。',

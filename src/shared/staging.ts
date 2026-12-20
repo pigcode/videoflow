@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fixtureSchema,spatialSchema,wardrobeSchema } from './space/types';
 import { scoreSchema, rigSchema } from './acting/types';
 import { uuidv7 } from './ids';
 
@@ -55,6 +56,9 @@ export const environmentSchema = z.object({
 });
 export type StageEnvironment = z.infer<typeof environmentSchema>;
 export const actorSchema = z.object({
+  fixture:fixtureSchema.optional(),
+  wardrobe:wardrobeSchema.optional(),
+  seatId:id.optional(),
   rig: rigSchema.optional(),
   shape: meshSchema.optional(),
   asset: z.string().min(1).optional(),
@@ -138,6 +142,7 @@ export const snapshotSchema = z.object({
 });
 export type Stage3DSnapshot = z.infer<typeof snapshotSchema>;
 export const sceneSchema = z.object({
+  space:spatialSchema.optional(),
   performance: scoreSchema.optional(),
   schemaVersion: z.literal(1),
   id,
@@ -292,6 +297,7 @@ export function eyeHeight(a: Stage3DActor) {
   return a.pose === 'seated' || a.performance === 'sit' ? 1.24 : a.performance === 'crouch' ? 0.99 : 1.48;
 }
 export function eyePoint(a: Stage3DActor): Vec3 {
+  if(a.fixture==='worktop'||a.fixture==='executive')return [a.pos[0]+Math.sin(a.rot[1])*.16,1.085,a.pos[2]+Math.cos(a.rot[1])*.16];
   return [a.pos[0], a.pos[1] + a.scale[1] * (a.kind === 'character' ? eyeHeight(a) : 0.5), a.pos[2]];
 }
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

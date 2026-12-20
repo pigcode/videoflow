@@ -360,7 +360,7 @@ export function ModelDefaults({
   const routes = (kind: Usage) =>
     kind === 'Still'
       ? image
-      : providers
+      : [...(kind==='Image'?image.filter(v=>v.agent):[]),...providers
           .filter(
             (p) =>
               p.enabled &&
@@ -377,7 +377,7 @@ export function ModelDefaults({
                   : kind === 'Image'
                     ? p.config.imageModel
                     : p.config.audioModel,
-          }));
+          }))];
   const setting = (k: Usage) => (k === 'Still' ? imageSetting : 'media.default.' + k);
   useEffect(() => {
     for (const k of Object.keys(labels) as Usage[])

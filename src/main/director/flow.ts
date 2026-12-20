@@ -1,3 +1,8 @@
+import { z } from 'zod';
+import type { DirectorRuntime } from './runtime';
+import { type Route, writerOnly } from '@shared/director-choice';
+import { cueSchema, localCastSchema, cutSchema } from '@shared/acting/types';
+import { parseObject } from '@shared/space/types';
 import { dialogueScene, type Stage3DScene } from '@shared/staging';
 import { directScript, isPaperwork } from '@shared/acting/score';
 import { uid, nearestRatio, starterStage, stageFromText } from '@shared/stage-tools';
@@ -6,9 +11,62 @@ import { type StudioStore, resolveAssetAbsPath } from '../studio/store';
 import { loadStage3DScene } from '../stage3d/service';
 import { scriptText } from './writing';
 
+export async function agentPlay(
+  director: DirectorRuntime,
+  route: Route,
+  scene: Stage3DScene,
+  text: string,
+  seconds: number,
+  signal: AbortSignal,
+) {
+  if (scene.space) throw Error('请按固定工位重新排演');
+  const paper = isPaperwork(text);
+  let score;
+  const data = scene.actors
+    .filter((a) => !a.hidden && (a.kind === 'character' || a.tracked))
+    .map(({ id, name, kind, pose, pos }) => ({ id, name, kind, pose, pos }));
+  const names = scene.cameras?.map((c) => ({ id: c.id, name: c.name })) ?? [];
+  const ask = [
+    '你是现场导演，请把以下剧本安排为可以直接执行的表演。禁止增加演员或移动固定物体。仅返回严格 JSON，不写分析。',
+    '剧本 ' + text,
+    '演员和道具 ' + JSON.stringify(data),
+    '时长 ' + seconds + ' 秒。可用机位 ' + JSON.stringify(names),
+    paper
+      ? '隔桌签字和文件交接。判定签字方、接收方和动作手，姓名须使用上方角色原名，document 写标题，交接细节由引擎按握笔和接触约束完成。只输出 {"writer":"角色名","receiver":"角色名","document":"标题","sign":"right","pass":"right","receive":"right","file":"right"}。手只可填 left 或 right。'
+      : '输出 {"actions":[{"actorId":"已有角色id","kind":"gaze","targetId":"另一个演员id","start":0,"duration":0.5}],"cuts":[]}。每条都写起点与秒数。kind 可用 move、gaze、lean、nod、point、relax、speak。视线和指向用 targetId，手势用 hand 为 left 或 right，走位用 to:[x,0,z] 公尺。不要安排坐姿角色行走。禁止超时或把同一人的两个移动重叠。cuts 可在明确需要时使用已有机位的 {start,cameraId}。',
+  ].join('\n');
+  const res = await director.focused(route, ask, [], signal);
+  const json = parseObject(res.answer);
+  if (paper) {
+    const decision = localCastSchema.parse(json);
+    score = directScript(scene, text, { seconds, decision, origin: 'assistant' });
+  } else {
+    const intent = z
+      .object({ actions: z.array(cueSchema).min(1).max(192), cuts: z.array(cutSchema).max(24).default([]) })
+      .parse(json);
+    score = directScript(scene, text, { seconds, ...intent, origin: 'assistant' });
+  }
+  score.proposal = {
+    raw: res.answer.slice(0, 8192),
+    model: (res.agent + ' · ' + res.model).slice(0, 250),
+    notes: ['本机 Agent 编排，已校验角色、动作和时长。'],
+  };
+  signal.throwIfAborted();
+  return score;
+}
+
 export async function prepareStage(
   store: StudioStore,
-  options: { seriesId: string; episodeId: string; canvasId: string; nodeId: string; seconds?: number },
+  options: {
+    seriesId: string;
+    episodeId: string;
+    canvasId: string;
+    nodeId: string;
+    seconds?: number;
+    route?: Route;
+  },
+  director?: DirectorRuntime,
+  signal: AbortSignal = new AbortController().signal,
 ) {
   const { seriesId: s, episodeId: e, canvasId: c } = options;
   const doc = await store.getCanvas(s, e, c),
@@ -37,6 +95,7 @@ export async function prepareStage(
       resolveAssetAbsPath(store.requireSeriesRoot(s), 'episodes/' + e),
       candidate.stage3d!.sceneId,
     );
+    if (room.space) continue;
     const visible = room.actors.filter((a) => !a.hidden && a.kind === 'character');
     if (!visible.length || !cast.every((person) => visible.some((a) => a.name === person.name))) continue;
     if (paper && (!room.actors.some((p) => p.id === 'paper') || !room.actors.some((p) => p.id === 'desk')))
@@ -68,7 +127,16 @@ export async function prepareStage(
     snapshots: [],
     description: text.slice(0, 4000),
   };
-  const score = directScript(scene, text, { seconds: options.seconds || base.performance?.seconds || 16 });
+  const seconds = options.seconds || base.performance?.seconds || 16;
+  const route = options.route;
+  const runner =
+    route && director?.listInstances().find((a) => a.instanceId === route.instanceId && a.enabled);
+  if (route && (!director || !runner)) throw Error('选中的导演不可用，请重新选择');
+  let score;
+  if (director && route && runner && !writerOnly(runner.adapterId)) {
+    score = await agentPlay(director, route, scene, text, seconds, signal);
+  } else score = directScript(scene, text, { seconds });
+  signal.throwIfAborted();
   // A revision must not silently read the previous take's recording.
   if (base.performance?.script.trim() === text.trim()) score.dialogue = base.performance.dialogue;
   scene.performance = score;
