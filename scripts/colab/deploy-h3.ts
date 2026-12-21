@@ -17,7 +17,7 @@ interface CliArgs {
 
 function parseArgs(argv: string[]): CliArgs {
   const out: CliArgs = {
-    preset: 'recommended',
+    preset: 'yz-ultimate',
     mirror: 'default',
     autoConnect: true,
     keepAlive: false,
@@ -89,7 +89,12 @@ async function main(): Promise<void> {
         const outcome = await connectLocalH3Provider(
           providers,
           repoRoot,
-          { baseUrl: forwardedUrl, engine: 'comfyui', verify: true },
+          {
+            baseUrl: forwardedUrl,
+            engine: 'comfyui',
+            verify: true,
+            ...(args.preset === 'yz-ultimate' ? { defaultVideoModel: 'local/minimax-h3-hybrid' } : {}),
+          },
           () => true,
         );
         if (!outcome.ok) {

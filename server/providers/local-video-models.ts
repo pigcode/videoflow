@@ -7,6 +7,7 @@ const h3Models = [
   { id: 'local/minimax-h3-fl2va', aliases: ['local-h3', 'local/h3', 'minimax-h3-local'], modality: 'video' },
   { id: 'local/minimax-h3-ref2va', aliases: ['local-h3-ref', 'local/h3-ref2va'], modality: 'video' },
   { id: 'local/minimax-h3-image', aliases: ['local-h3-image', 'local/h3-image'], modality: 'image' },
+  { id: 'local/minimax-h3-hybrid', aliases: ['local-h3-hybrid', 'local/h3-hybrid', 'minimax-h3-hybrid'], modality: 'video' },
 ];
 
 export function localH3Model(raw: string) {
@@ -86,6 +87,37 @@ export function buildLocalVideoModels(
   const isNcnn = engine === 'h3-ncnn';
   const isTela = engine === 'tela';
   const curated: ModelDescriptor[] = [
+    ...(engine === 'comfyui'
+      ? [
+          {
+            id: 'local/minimax-h3-hybrid',
+            name: 'MiniMax H3 Local · Hybrid + SelfLift (All-in-One)',
+            displayName: 'MiniMax H3 Hybrid · Local Free',
+            providerId,
+            providerKind: 'local-video' as const,
+            modality: 'video' as const,
+            categories: ['TEXT-TO-VIDEO', 'IMAGE-TO-VIDEO', 'FIRST-LAST-FRAME', 'REFERENCE-TO-VIDEO', 'CHARACTER-CONSISTENCY', 'AUDIO-VIDEO', 'LOCAL'],
+            description: 'Unified MiniMax H3 Hybrid + DMAD + SelfLift model for Text-to-Video, First/Last Frame, and Multi-Reference (up to 9 images + audio/video) on ComfyUI. $0 cloud cost.',
+            costTier: 'budget-10x' as const,
+            priceUsd: 0,
+            priceUnit: 'second' as const,
+            priceLabel: 'Local · Free',
+            supportedModes: ['text-to-video', 'image-to-video', 'first-last-frame', 'reference-to-video'],
+            capabilities: {
+              maxInputImages: 9,
+              durations: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+              resolutions: ['480p', '720p', '1080p'],
+              aspectRatios: ['9:16', '16:9', '1:1', '4:3', '3:4'],
+            },
+            defaultParams: { duration: 5, resolution: '720p' },
+            aliases: ['local-h3-hybrid', 'local/h3-hybrid', 'minimax-h3-hybrid'],
+            supportsAudioOutput: true,
+            supportsFirstLastFrame: true,
+            supportsReferenceImages: true,
+            featured: true,
+          },
+        ]
+      : []),
     {
       id: h3Models[0].id,
       name: isNcnn

@@ -2922,8 +2922,8 @@ export class WorkflowExecutor {
               isTextToVideo || isLipsync || isUpscale || isExtend
                 ? []
                 : upstream.referenceImagePaths,
-            videoPath: usesVideoInput ? upstreamVideoPath : undefined,
-            audioPath: isLipsync || Boolean(requestedModel?.includes('ref2va')) ? upstreamAudioPath : undefined,
+            videoPath: usesVideoInput || (videoMode === 'reference-to-video' && /minimax-h3/i.test(requestedModel ?? '')) ? upstreamVideoPath : undefined,
+            audioPath: isLipsync || /minimax-h3|ref2va/i.test(requestedModel ?? '') ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
             seed: batchSeed,

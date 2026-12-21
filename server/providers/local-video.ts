@@ -56,7 +56,7 @@ export interface LocalVideoGenerationOptions {
   image?: string | Buffer;
   lastImage?: string | Buffer;
   referenceImages?: Array<string | Buffer>;
-  audio?: string | Buffer;
+  audio?: string | Buffer; video?: string | Buffer; mode?: string;
   duration?: number;
   resolution?: string;
   aspectRatio?: string;
@@ -355,6 +355,7 @@ function mimeTypeForMediaExt(ext: string): string {
   if (ext === '.m4a') return 'audio/mp4';
   if (ext === '.flac') return 'audio/flac';
   if (ext === '.ogg') return 'audio/ogg';
+  if (ext === '.mp4') return 'video/mp4'; if (ext === '.mov') return 'video/quicktime'; if (ext === '.webm') return 'video/webm';
   return 'image/png';
 }
 
@@ -459,7 +460,7 @@ async function buildComfyVideoWorkflow(opts: {
   firstFrameName?: string;
   lastFrameName?: string;
   refImageNames: string[];
-  refAudioNames?: string[];
+  refAudioNames?: string[]; refVideoNames?: string[]; mode?: string;
   steps?: number;
   pipeline?: 'auto' | 'yz-ultimate' | 'standard';
   signal?: AbortSignal;
@@ -1073,20 +1074,16 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     refAudioNames.push(await uploadComfyImage(baseUrl, opts.apiKey, opts.audio, fallbackAudio, opts.signal));
   }
 
+  const refVideoNames: string[] = [];
+  if (opts.video) {
+    await opts.onProgress?.('Uploading reference video to local server...');
+    const fallbackVideo = typeof opts.video === 'string' && !opts.video.startsWith('data:') && !/^https?:\/\//i.test(opts.video) ? (path.basename(opts.video) || 'ref_video.mp4') : 'ref_video.mp4';
+    refVideoNames.push(await uploadComfyImage(baseUrl, opts.apiKey, opts.video, fallbackVideo, opts.signal));
+  }
   const workflow = await buildComfyVideoWorkflow({
-    baseUrl,
-    apiKey: opts.apiKey,
-    model: opts.model,
-    prompt: opts.prompt,
-    width,
-    height,
-    frames,
-    fps,
-    seed,
-    firstFrameName,
-    lastFrameName,
-    refImageNames,
-    refAudioNames,
+    baseUrl, apiKey: opts.apiKey, model: opts.model, prompt: opts.prompt,
+    width, height, frames, fps, seed, firstFrameName, lastFrameName,
+    refImageNames, refAudioNames, refVideoNames, mode: opts.mode,
     steps: Number(parseNotesMap(opts.notes).steps) || undefined,
     pipeline: parseNotesMap(opts.notes).pipeline as 'auto' | 'yz-ultimate' | 'standard' | undefined,
     signal: opts.signal,

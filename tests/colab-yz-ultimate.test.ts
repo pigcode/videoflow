@@ -20,6 +20,8 @@ import {
   tryBuildNativeComfyH3Workflow,
 } from '../server/colab/h3-comfy-workflow.ts';
 import { registerLocalComputeRoutes } from '../server/colab/routes.ts';
+import { connectLocalH3Provider } from '../server/providers/h3-connect.ts';
+import { listLocalVideoModels } from '../server/providers/local-video.ts';
 import { ProviderService } from '../server/providers/store.ts';
 
 function fakeChildProcess(): ChildProcess & EventEmitter {
@@ -260,5 +262,177 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     assert.equal(done.preset, 'yz-ultimate');
     assert.ok(capturedSource.includes('comfyui-SelfLift'));
     assert.ok(capturedSource.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
+  });
+
+  it('exposes unified local/minimax-h3-hybrid only on comfyui and runs all 4 modes on a yz-ultimate-only server', () => {
+    const comfyModels = listLocalVideoModels({
+      id: 'local-minimax-h3',
+      kind: 'local-video',
+      name: 'Local MiniMax H3 (Free)',
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:8188',
+      notes: 'engine=comfyui',
+    });
+    assert.equal(comfyModels[0]?.id, 'local/minimax-h3-hybrid');
+    assert.deepEqual(comfyModels[0]?.supportedModes, [
+      'text-to-video',
+      'image-to-video',
+      'first-last-frame',
+      'reference-to-video',
+    ]);
+    assert.equal(comfyModels[0]?.supportsFirstLastFrame, true);
+    assert.equal(comfyModels[0]?.supportsReferenceImages, true);
+    assert.equal(comfyModels[0]?.capabilities?.maxInputImages, 9);
+
+    for (const notes of ['engine=freevideo', 'engine=h3c']) {
+      const otherModels = listLocalVideoModels({
+        id: 'local-minimax-h3',
+        kind: 'local-video',
+        name: 'Local MiniMax H3 (Free)',
+        enabled: true,
+        baseUrl: notes.includes('h3c') ? 'h3c:///models/h3' : 'http://127.0.0.1:8188',
+        notes,
+      });
+      assert.equal(otherModels.some((m) => m.id === 'local/minimax-h3-hybrid'), false);
+    }
+
+    const hybridOnlyInfo: Record<string, unknown> = {
+      MiniMaxH3ImageToVideo: {},
+      MiniMaxH3ReferenceToVideo: { input: { required: { ref_image_size: [['match', 'max']] } } },
+      MiniMaxH3AddGuide: {},
+      BlockSparseAttention: {},
+      MiniMaxH3SigmaShift: {},
+      ConditioningZeroOut: {},
+      SelfLiftH3Sampler: {
+        input: { required: { upscaler_model: [['none', DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler]] } },
+      },
+      LoadAudio: {},
+      LoadVideo: {},
+      GetVideoComponents: {},
+      CreateVideo: {},
+      SaveVideo: {},
+      UNETLoader: { input: { required: { unet_name: [[DEFAULT_COMFY_H3_WEIGHTS.hybridUnet]] } } },
+      LoraLoaderModelOnly: { input: { required: { lora_name: [[DEFAULT_COMFY_H3_WEIGHTS.dmadLora]] } } },
+      CLIPLoader: { input: { required: { clip_name: [[DEFAULT_COMFY_H3_WEIGHTS.clipName]] } } },
+      VAELoader: { input: { required: { vae_name: [[DEFAULT_COMFY_H3_WEIGHTS.videoVae, DEFAULT_COMFY_H3_WEIGHTS.audioVae]] } } },
+    };
+
+    const t2vWf = tryBuildNativeComfyH3Workflow(hybridOnlyInfo, {
+      model: 'local/minimax-h3-hybrid',
+      mode: 'text-to-video',
+      prompt: 'Rainy neon street tracking shot',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 1,
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(t2vWf['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.hybridUnet);
+    assert.equal(t2vWf['2']?.inputs.lora_name, DEFAULT_COMFY_H3_WEIGHTS.dmadLora);
+    assert.equal(t2vWf['2']?.inputs.strength_model, 0.8);
+    assert.equal(t2vWf['6']?.class_type, 'BlockSparseAttention');
+    assert.equal(t2vWf['7']?.class_type, 'MiniMaxH3SigmaShift');
+    assert.equal(t2vWf['8']?.class_type, 'MiniMaxH3ImageToVideo');
+    assert.equal(t2vWf['12']?.inputs.steps, 12);
+    assert.equal(t2vWf['13']?.class_type, 'SelfLiftH3Sampler');
+
+    const flfWf = tryBuildNativeComfyH3Workflow(hybridOnlyInfo, {
+      model: 'local/minimax-h3-hybrid',
+      mode: 'first-last-frame',
+      prompt: 'Smooth transition between two keyframes',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 2,
+      firstFrameName: 'first.png',
+      lastFrameName: 'last.png',
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(flfWf['8']?.class_type, 'MiniMaxH3ImageToVideo');
+    assert.equal(flfWf['8']?.inputs.width, 768);
+    assert.equal(flfWf['8']?.inputs.height, 1344);
+    assert.ok(flfWf['8']?.inputs.first_frame);
+    assert.ok(flfWf['8']?.inputs.last_frame);
+    assert.equal(flfWf['12']?.inputs.steps, 12);
+    assert.equal(flfWf['13']?.class_type, 'SelfLiftH3Sampler');
+    assert.equal(flfWf['17']?.inputs.filename_prefix, 'video/opentv_h3_hybrid');
+
+    const mixedWf = tryBuildNativeComfyH3Workflow(hybridOnlyInfo, {
+      model: 'local/minimax-h3-hybrid',
+      mode: 'reference-to-video',
+      prompt: 'Action shot following reference camera motion',
+      width: 480,
+      height: 864,
+      frames: 124,
+      fps: 24,
+      seed: 3,
+      firstFrameName: 'first.png',
+      lastFrameName: 'last.png',
+      refImageNames: ['char.png', 'scene.png'],
+      refAudioNames: ['voice.wav'],
+      refVideoNames: ['cam.mp4'],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(mixedWf['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    const mixedPrompt = String(mixedWf['8']?.inputs.prompt ?? '');
+    assert.ok(mixedPrompt.includes('<Picture 1>') && mixedPrompt.includes('<Video 1>') && mixedPrompt.includes('<Audio 1>'));
+    assert.equal(mixedWf['110']?.class_type, 'MiniMaxH3AddGuide');
+    assert.deepEqual(mixedWf['110']?.inputs.positive, ['8', 0]);
+    assert.deepEqual(mixedWf['110']?.inputs.latent, ['8', 1]);
+    assert.equal(mixedWf['110']?.inputs.frame_idx, 0);
+    assert.equal(mixedWf['111']?.class_type, 'MiniMaxH3AddGuide');
+    assert.deepEqual(mixedWf['111']?.inputs.positive, ['110', 0]);
+    assert.deepEqual(mixedWf['111']?.inputs.latent, ['8', 1]);
+    assert.equal(mixedWf['111']?.inputs.frame_idx, -1);
+    assert.deepEqual(mixedWf['13']?.inputs.positive, ['111', 0]);
+    assert.ok(Object.values(mixedWf).some((n) => n.class_type === 'LoadVideo'));
+    assert.ok(Object.values(mixedWf).some((n) => n.class_type === 'GetVideoComponents'));
+    assert.ok(mixedWf['8']?.inputs['ref_videos.ref_video_0']);
+    assert.ok(mixedWf['8']?.inputs['ref_video_audios.ref_video_audio_0']);
+    assert.ok(mixedWf['8']?.inputs['ref_audios.ref_audio_0']);
+  });
+
+  it('auto-selects local/minimax-h3-hybrid in connectLocalH3Provider when Hybrid UNET is present', async (t) => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-hybrid-connect-'));
+    let unets: string[] = [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet];
+    const mockComfy = createHttpServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/system_stats') {
+        res.end(JSON.stringify({ system: { comfyui_version: '0.49.0' }, devices: [{ name: 'NVIDIA A100' }] }));
+        return;
+      }
+      if (req.url === '/object_info/UNETLoader') {
+        res.end(JSON.stringify({ UNETLoader: { input: { required: { unet_name: [unets] } } } }));
+        return;
+      }
+      res.end('{}');
+    });
+    await new Promise<void>((r) => mockComfy.listen(0, '127.0.0.1', () => r()));
+    const port = (mockComfy.address() as { port: number }).port;
+    t.after(async () => {
+      await new Promise<void>((r) => mockComfy.close(() => r()));
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    const providers = new ProviderService(path.join(tmp, 'config.json'));
+    const hybridOutcome = await connectLocalH3Provider(
+      providers,
+      path.resolve('.'),
+      { baseUrl: `http://127.0.0.1:${port}`, engine: 'comfyui', verify: true },
+      () => true,
+    );
+    assert.equal(hybridOutcome.ok, true);
+    if (hybridOutcome.ok) assert.equal(hybridOutcome.provider.defaultVideoModel, 'local/minimax-h3-hybrid');
+
+    unets = [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet];
+    const fl2vaOutcome = await connectLocalH3Provider(
+      providers,
+      path.resolve('.'),
+      { baseUrl: `http://127.0.0.1:${port}`, engine: 'comfyui', verify: true },
+      () => true,
+    );
+    assert.equal(fl2vaOutcome.ok, true);
+    if (fl2vaOutcome.ok) assert.equal(fl2vaOutcome.provider.defaultVideoModel, 'local/minimax-h3-fl2va');
   });
 });

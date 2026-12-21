@@ -203,9 +203,9 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
   api.post('/colab/deploy', async (c) => {
     const body = await parseJsonObject<ColabDeployInput>(c);
     const preset: ColabDeployPreset =
-      body.preset === 'fl2va' || body.preset === 'ref2va' || body.preset === 'yz-ultimate'
+      body.preset === 'recommended' || body.preset === 'fl2va' || body.preset === 'ref2va' || body.preset === 'yz-ultimate'
         ? body.preset
-        : 'recommended';
+        : 'yz-ultimate';
     const mirror: ColabDeployMirror = body.mirror === 'cn' ? 'cn' : 'default';
     const deploy = await runner.deploy.startDeploy(
       {
@@ -222,7 +222,12 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
           const outcome = await connectLocalH3Provider(
             providers,
             repoRoot,
-            { baseUrl: forwardedUrl, engine: 'comfyui', verify: true },
+            {
+              baseUrl: forwardedUrl,
+              engine: 'comfyui',
+              verify: true,
+              ...(preset === 'yz-ultimate' ? { defaultVideoModel: 'local/minimax-h3-hybrid' } : {}),
+            },
             h3Enabled,
           );
           if (!outcome.ok) {

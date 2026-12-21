@@ -23,6 +23,8 @@ export const TARGET_COMFY_H3_NODES = [
   'CreateVideo',
   'SaveVideo',
   'LoadAudio',
+  'LoadVideo',
+  'GetVideoComponents',
   'UNETLoader',
   'LoraLoaderModelOnly',
   'CLIPLoader',
@@ -136,6 +138,8 @@ export interface NativeComfyH3WorkflowOptions {
   lastFrameName?: string;
   refImageNames: string[];
   refAudioNames?: string[];
+  refVideoNames?: string[];
+  mode?: string;
   steps?: number;
   pipeline?: 'auto' | 'yz-ultimate' | 'standard';
 }
@@ -212,14 +216,25 @@ export function tryBuildNativeComfyH3Workflow(
   const clips = readComboOptions(objectInfo, 'CLIPLoader', 'clip_name');
   const vaes = readComboOptions(objectInfo, 'VAELoader', 'vae_name');
 
+  const hasDedicatedFl2vaUnet = unets.some((u) => /fl2va/i.test(u) && !/hybrid/i.test(u));
+  const hasDedicatedRef2vaUnet = unets.some((u) => /ref2va/i.test(u) && !/hybrid/i.test(u));
   const hasFl2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet, /fl2va/i);
   const hasRef2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet, /ref2va/i);
   const modelLower = opts.model.toLowerCase();
+  const modeNorm = (opts.mode ?? '').trim().toLowerCase();
+  const hasRefMedia =
+    opts.refImageNames.length > 0 || (opts.refAudioNames?.length ?? 0) > 0 || (opts.refVideoNames?.length ?? 0) > 0;
+  const wantsI2vOnly =
+    hasI2v &&
+    !hasRefMedia &&
+    (modeNorm === 'text-to-video' || modeNorm === 'image-to-video' || modeNorm === 'first-last-frame');
   const wantsRef2v =
-    modelLower.includes('ref2va') ||
-    (opts.refImageNames.length > 0 && !opts.firstFrameName) ||
-    (!hasFl2vaUnet && hasRef2vaUnet) ||
-    !hasI2v;
+    !wantsI2vOnly &&
+    (modelLower.includes('ref2va') ||
+      modeNorm === 'reference-to-video' ||
+      hasRefMedia ||
+      (!hasFl2vaUnet && hasRef2vaUnet) ||
+      !hasI2v);
   const useRef2v = hasRef2v && wantsRef2v;
 
   const clipPick = pickExactOrMatch(
@@ -243,7 +258,7 @@ export function tryBuildNativeComfyH3Workflow(
   const hasHybridUnet =
     unets.length > 0 &&
     (unets.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet) ||
-      unets.some((u) => /minimax.*h3.*hybrid.*ref2va/i.test(u)));
+      unets.some((u) => /minimax.*h3.*hybrid/i.test(u)));
   const hasDmadLora =
     loras.length > 0 &&
     (loras.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora) ||
@@ -253,15 +268,26 @@ export function tryBuildNativeComfyH3Workflow(
     Object.hasOwn(objectInfo, 'SelfLiftH3Sampler') && Object.hasOwn(objectInfo, 'ConditioningZeroOut');
   const hasH3Upscaler = upscalers.some((u) => u !== 'none' && /h3/i.test(u));
   const allowYz = opts.pipeline !== 'standard' && opts.steps !== 4;
-  const useHybrid = allowYz && useRef2v && hasHybridUnet;
-  const useDmad = allowYz && useRef2v && hasDmadLora && (useHybrid || hasSelfLiftNode || !hasRef2vaUnet || opts.pipeline === 'yz-ultimate');
-  const useSelfLift = allowYz && hasSelfLiftNode && hasH3Upscaler && (useHybrid || useDmad || opts.pipeline === 'yz-ultimate');
+  const isHybridModel = modelLower.includes('hybrid') || modelLower.includes('yz');
+  const useHybrid =
+    allowYz &&
+    hasHybridUnet &&
+    (isHybridModel || useRef2v || !hasDedicatedFl2vaUnet || hasSelfLiftNode || opts.pipeline === 'yz-ultimate');
+  const useDmad =
+    allowYz &&
+    hasDmadLora &&
+    (useHybrid ||
+      hasSelfLiftNode ||
+      (!hasDedicatedFl2vaUnet && !hasDedicatedRef2vaUnet) ||
+      opts.pipeline === 'yz-ultimate');
+  const useSelfLift =
+    allowYz && hasSelfLiftNode && hasH3Upscaler && (useHybrid || useDmad || opts.pipeline === 'yz-ultimate');
 
   const unetPick = useHybrid
     ? pickExactOrMatch(
         unets,
         [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet],
-        /minimax.*h3.*hybrid.*ref2va/i,
+        /minimax.*h3.*hybrid/i,
         DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
       )
     : useRef2v
@@ -305,7 +331,7 @@ export function tryBuildNativeComfyH3Workflow(
     opts.width,
     opts.height,
     opts.frames,
-    useRef2v && (useSelfLift || /768p/i.test(loraPick.name)),
+    useSelfLift || (useRef2v && /768p/i.test(loraPick.name)),
   );
 
   const useLora = loraPick.matched && (loras.length > 0 || Boolean(loraPick.name));
@@ -410,7 +436,7 @@ export function tryBuildNativeComfyH3Workflow(
         wf['110'] = {
           class_type: 'MiniMaxH3AddGuide',
           inputs: {
-            positive: ['8', 0],
+            positive: conditioningRef,
             latent: ['8', 1],
             image: firstFrameRef,
             vae: ['4', 0],
@@ -422,9 +448,43 @@ export function tryBuildNativeComfyH3Workflow(
         h3Inputs[`ref_images.ref_image_${refIdx++}`] = firstFrameRef;
       }
     }
+    if (opts.lastFrameName) {
+      const lastFrameRef = loadImageNode(opts.lastFrameName);
+      if (Object.hasOwn(objectInfo, 'MiniMaxH3AddGuide')) {
+        wf['111'] = {
+          class_type: 'MiniMaxH3AddGuide',
+          inputs: {
+            positive: conditioningRef,
+            latent: ['8', 1],
+            image: lastFrameRef,
+            vae: ['4', 0],
+            frame_idx: -1,
+          },
+        };
+        conditioningRef = ['111', 0];
+      } else if (refIdx < 9 && !refs.includes(opts.lastFrameName)) {
+        h3Inputs[`ref_images.ref_image_${refIdx++}`] = lastFrameRef;
+      }
+    }
+    const videoFiles =
+      opts.refVideoNames?.length &&
+      (Object.keys(objectInfo).length === 0 ||
+        (Object.hasOwn(objectInfo, 'LoadVideo') && Object.hasOwn(objectInfo, 'GetVideoComponents')))
+        ? opts.refVideoNames.slice(0, 3)
+        : [];
+    let videoIdx = 0;
+    for (const videoFile of videoFiles) {
+      const loadId = String(nextId++);
+      const compId = String(nextId++);
+      wf[loadId] = { class_type: 'LoadVideo', inputs: { file: videoFile } };
+      wf[compId] = { class_type: 'GetVideoComponents', inputs: { video: [loadId, 0] } };
+      h3Inputs[`ref_videos.ref_video_${videoIdx}`] = [compId, 0];
+      h3Inputs[`ref_video_audios.ref_video_audio_${videoIdx}`] = [compId, 1];
+      videoIdx++;
+    }
     const audioFiles =
       opts.refAudioNames?.length && (Object.keys(objectInfo).length === 0 || Object.hasOwn(objectInfo, 'LoadAudio'))
-        ? opts.refAudioNames.slice(0, 4)
+        ? opts.refAudioNames.slice(0, 3)
         : [];
     let audioIdx = 0;
     for (const audioFile of audioFiles) {
@@ -435,6 +495,9 @@ export function tryBuildNativeComfyH3Workflow(
     const anchorTags: string[] = [];
     if (refIdx > 0 && !/<Picture\s+\d+>/i.test(opts.prompt)) {
       for (let i = 1; i <= refIdx; i++) anchorTags.push(`<Picture ${i}>`);
+    }
+    if (videoIdx > 0 && !/<Video\s+\d+>/i.test(opts.prompt)) {
+      for (let i = 1; i <= videoIdx; i++) anchorTags.push(`<Video ${i}>`);
     }
     if (audioIdx > 0 && !/<Audio\s+\d+>/i.test(opts.prompt)) {
       for (let i = 1; i <= audioIdx; i++) anchorTags.push(`<Audio ${i}>`);
@@ -516,7 +579,7 @@ export function tryBuildNativeComfyH3Workflow(
     class_type: 'SaveVideo',
     inputs: {
       video: ['16', 0],
-      filename_prefix: useRef2v ? 'video/opentv_h3_ref' : 'video/opentv_h3_fl2v',
+      filename_prefix: useHybrid ? 'video/opentv_h3_hybrid' : useRef2v ? 'video/opentv_h3_ref' : 'video/opentv_h3_fl2v',
       format: 'auto',
       codec: 'auto',
     },

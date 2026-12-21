@@ -45,8 +45,8 @@ const PRESETS: ReadonlyArray<{
   id: ColabDeployPreset;
   key: 'presetRecommended' | 'presetYzUltimate' | 'presetFl2va' | 'presetRef2va';
 }> = [
-  { id: 'recommended', key: 'presetRecommended' },
   { id: 'yz-ultimate', key: 'presetYzUltimate' },
+  { id: 'recommended', key: 'presetRecommended' },
   { id: 'fl2va', key: 'presetFl2va' },
   { id: 'ref2va', key: 'presetRef2va' },
 ];
@@ -85,7 +85,7 @@ export function GoogleColabPanel({ onConnected }: GoogleColabPanelProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [engine, setEngine] = useState<ColabExternalEngine>('comfyui');
-  const [preset, setPreset] = useState<ColabDeployPreset>('recommended');
+  const [preset, setPreset] = useState<ColabDeployPreset>('yz-ultimate');
   const [mirror, setMirror] = useState<ColabDeployMirror>('default');
   const [deploy, setDeploy] = useState<ColabDeployStatus | null>(null);
   const [advancedExpanded, setAdvancedExpanded] = useState(false);

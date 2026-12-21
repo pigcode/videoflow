@@ -1,4 +1,5 @@
 import type { LocalH3DoctorReport, ProviderConfig } from '../../shared/types.ts';
+import { loopbackFetch } from '../loopback-fetch.ts';
 import { buildH3NcnnConnectMeta } from './h3-ncnn.ts';
 import {
   DEFAULT_LOCAL_H3_URL,
@@ -17,6 +18,37 @@ export interface ConnectLocalH3Input {
   roughMode?: number;
   apiKey?: string;
   verify?: boolean;
+  defaultVideoModel?: string;
+}
+
+async function detectComfyHybridDefault(baseUrl: string, apiKey?: string): Promise<string> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'OpenTV/1.0' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  try {
+    const res = await loopbackFetch(`${baseUrl.replace(/\/+$/, '')}/object_info/UNETLoader`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!res.ok) return 'local/minimax-h3-fl2va';
+    const json = (await res.json()) as {
+      UNETLoader?: { input?: { required?: { unet_name?: unknown[] } } };
+    };
+    const spec = json?.UNETLoader?.input?.required?.unet_name;
+    const rawOpts = Array.isArray(spec?.[0])
+      ? spec[0]
+      : spec?.[0] === 'COMBO' && spec[1] && typeof spec[1] === 'object'
+        ? (spec[1] as { options?: unknown }).options
+        : [];
+    const options = Array.isArray(rawOpts) ? rawOpts : [];
+    return options.some((item) => typeof item === 'string' && /minimax_h3_hybrid/i.test(item))
+      ? 'local/minimax-h3-hybrid'
+      : 'local/minimax-h3-fl2va';
+  } catch (err) {
+    // fail-open: Default to fl2va when probing UNETLoader fails (offline, timeout, or legacy server).
+    void err;
+    return 'local/minimax-h3-fl2va';
+  }
 }
 
 export type ConnectLocalH3Outcome =
@@ -92,6 +124,12 @@ export async function connectLocalH3Provider(
     return { ok: false, status: 503, unavailable: true };
   }
 
+  const defaultVideoModel =
+    body.defaultVideoModel ??
+    (engine === 'comfyui' && baseUrl
+      ? await detectComfyHybridDefault(baseUrl, trimmedApiKey)
+      : 'local/minimax-h3-fl2va');
+
   const provider = await providers.upsertProvider({
     id: 'local-minimax-h3',
     kind: 'local-video',
@@ -99,7 +137,7 @@ export async function connectLocalH3Provider(
     enabled: true,
     baseUrl,
     ...(trimmedApiKey ? { apiKey: trimmedApiKey } : {}),
-    defaultVideoModel: 'local/minimax-h3-fl2va',
+    defaultVideoModel,
     defaultImageModel: isHttpEngine && engine !== 'comfyui' ? 'local/minimax-h3-image' : '',
     notes: ncnnMeta?.notes ?? `engine=${engine}`,
   });
