@@ -2,6 +2,7 @@ export const DEFAULT_COMFY_H3_WEIGHTS = Object.freeze({
   fl2vaUnet: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
   ref2vaUnet: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
   hybridUnet: 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors',
+  singularityV3Unet: 'Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors',
   fl2vaLora8Step: 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
   ref2vaLora8Step: 'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors',
   ref2vaLora4Step: 'minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors',
@@ -217,7 +218,7 @@ export function tryBuildNativeComfyH3Workflow(
   const vaes = readComboOptions(objectInfo, 'VAELoader', 'vae_name');
 
   const hasDedicatedFl2vaUnet = unets.some((u) => /fl2va/i.test(u) && !/hybrid/i.test(u));
-  const hasDedicatedRef2vaUnet = unets.some((u) => /ref2va/i.test(u) && !/hybrid/i.test(u));
+  const hasDedicatedRef2vaUnet = unets.some((u) => /ref2va/i.test(u) && !/hybrid/i.test(u) && !/singularity/i.test(u));
   const hasFl2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet, /fl2va/i);
   const hasRef2vaUnet = hasExactOrRegex(unets, DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet, /ref2va/i);
   const modelLower = opts.model.toLowerCase();
@@ -259,6 +260,16 @@ export function tryBuildNativeComfyH3Workflow(
     unets.length > 0 &&
     (unets.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet) ||
       unets.some((u) => /minimax.*h3.*hybrid/i.test(u)));
+  const hasSingularityUnet =
+    unets.length > 0 &&
+    (unets.includes(DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet) ||
+      unets.some((u) => /singularity/i.test(u)));
+  const isSingularityModel = modelLower.includes('singularity');
+  if (isSingularityModel && unets.length > 0 && !hasSingularityUnet) {
+    throw new Error(
+      `Singularity V3 model requires missing ComfyUI weight (${DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet}). Re-run Colab deploy (YZ Ultimate or All-in-One) or place it in models/diffusion_models/.`,
+    );
+  }
   const hasDmadLora =
     loras.length > 0 &&
     (loras.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora) ||
@@ -269,40 +280,57 @@ export function tryBuildNativeComfyH3Workflow(
   const hasH3Upscaler = upscalers.some((u) => u !== 'none' && /h3/i.test(u));
   const allowYz = opts.pipeline !== 'standard' && opts.steps !== 4;
   const isHybridModel = modelLower.includes('hybrid') || modelLower.includes('yz');
+  const useSingularity =
+    isSingularityModel ||
+    (!isHybridModel &&
+      allowYz &&
+      hasSingularityUnet &&
+      !hasHybridUnet &&
+      !hasDedicatedFl2vaUnet &&
+      !hasDedicatedRef2vaUnet);
   const useHybrid =
+    !useSingularity &&
     allowYz &&
     hasHybridUnet &&
     (isHybridModel || useRef2v || !hasDedicatedFl2vaUnet || hasSelfLiftNode || opts.pipeline === 'yz-ultimate');
+  const useYzUnet = useSingularity || useHybrid;
   const useDmad =
     allowYz &&
     hasDmadLora &&
-    (useHybrid ||
+    (useYzUnet ||
       hasSelfLiftNode ||
       (!hasDedicatedFl2vaUnet && !hasDedicatedRef2vaUnet) ||
       opts.pipeline === 'yz-ultimate');
   const useSelfLift =
-    allowYz && hasSelfLiftNode && hasH3Upscaler && (useHybrid || useDmad || opts.pipeline === 'yz-ultimate');
+    allowYz && hasSelfLiftNode && hasH3Upscaler && (useYzUnet || useDmad || opts.pipeline === 'yz-ultimate');
 
-  const unetPick = useHybrid
+  const unetPick = useSingularity
     ? pickExactOrMatch(
         unets,
-        [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet],
-        /minimax.*h3.*hybrid/i,
-        DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
+        [DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet],
+        /singularity/i,
+        DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet,
       )
-    : useRef2v
+    : useHybrid
       ? pickExactOrMatch(
           unets,
-          [DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet],
-          /minimax.*h3.*ref2va/i,
-          DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+          [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet],
+          /minimax.*h3.*hybrid/i,
+          DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
         )
-      : pickExactOrMatch(
-          unets,
-          [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet],
-          /minimax.*h3.*fl2va/i,
-          DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
-        );
+      : useRef2v
+        ? pickExactOrMatch(
+            unets.filter((u) => !/singularity/i.test(u)),
+            [DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet],
+            /minimax.*h3.*ref2va/i,
+            DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+          )
+        : pickExactOrMatch(
+            unets,
+            [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet],
+            /minimax.*h3.*fl2va/i,
+            DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
+          );
 
   const loraPick = useDmad
     ? pickExactOrMatch(
@@ -372,7 +400,7 @@ export function tryBuildNativeComfyH3Workflow(
   }
   const modelRef: [string, number] = useLora ? ['2', 0] : ['1', 0];
   let patchedModelRef: [string, number] = modelRef;
-  if (useSelfLift || useHybrid) {
+  if (useSelfLift || useYzUnet) {
     if (Object.hasOwn(objectInfo, 'BlockSparseAttention')) {
       wf['6'] = {
         class_type: 'BlockSparseAttention',
@@ -579,7 +607,13 @@ export function tryBuildNativeComfyH3Workflow(
     class_type: 'SaveVideo',
     inputs: {
       video: ['16', 0],
-      filename_prefix: useHybrid ? 'video/opentv_h3_hybrid' : useRef2v ? 'video/opentv_h3_ref' : 'video/opentv_h3_fl2v',
+      filename_prefix: useSingularity
+        ? 'video/opentv_h3_singularity_v3'
+        : useHybrid
+          ? 'video/opentv_h3_hybrid'
+          : useRef2v
+            ? 'video/opentv_h3_ref'
+            : 'video/opentv_h3_fl2v',
       format: 'auto',
       codec: 'auto',
     },

@@ -47,7 +47,9 @@ async function detectComfyDefaults(
     const options = Array.isArray(rawOpts) ? rawOpts.filter((item): item is string => typeof item === 'string') : [];
     const defaultVideoModel = options.some((item) => /minimax_h3_hybrid/i.test(item))
       ? 'local/minimax-h3-hybrid'
-      : 'local/minimax-h3-fl2va';
+      : options.some((item) => /singularity/i.test(item))
+        ? 'local/minimax-h3-singularity-v3'
+        : 'local/minimax-h3-fl2va';
     const defaultImageModel = options.some((item) => /qwen[_-]?image[_-]?2\.?1/i.test(item))
       ? 'local/qwen-image-2.1'
       : options.some((item) => /moss[_-]?image/i.test(item))

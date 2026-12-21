@@ -41,11 +41,12 @@ function fakeChildProcess(): ChildProcess & EventEmitter {
 }
 
 describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
-  it('selects all 12 verified components, 5 custom nodes, and 2 workflows with mirror rewrite and restart guard', () => {
+  it('selects all 13 verified components, 5 custom nodes, and 2 workflows with mirror rewrite and restart guard', () => {
     const comps = selectH3ComponentsForPreset('yz-ultimate');
-    assert.equal(comps.length, 12);
+    assert.equal(comps.length, 13);
     const names = comps.map((c) => c.filename);
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler));
     assert.ok(names.includes('taeh3.safetensors'));
@@ -85,6 +86,8 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
 
     const cnPy = buildRemoteH3DeployPython({ preset: 'yz-ultimate', mirror: 'cn' });
     assert.ok(cnPy.includes('https://hf-mirror.com/smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models/'));
+    assert.ok(cnPy.includes('https://hf-mirror.com/DataifyResearch/Minimax-h3_Singularity_V3/'));
+    assert.ok(cnPy.includes('"singularity"'));
     assert.ok(cnPy.includes('https://hf-mirror.com/myangaa/DMAD/'));
     assert.ok(cnPy.includes('https://hf-mirror.com/Alissonerdx/Minimax-H3-ComfyUI/'));
     assert.ok(cnPy.includes('https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/models/vae_approx/taeh3_full.safetensors'));
@@ -265,7 +268,7 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     assert.ok(capturedSource.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
   });
 
-  it('exposes unified local/minimax-h3-hybrid only on comfyui and runs all 4 modes on a yz-ultimate-only server', () => {
+  it('exposes unified Hybrid and Singularity V3 only on comfyui and runs all 4 modes on both models', () => {
     const comfyModels = listLocalVideoModels({
       id: 'local-minimax-h3',
       kind: 'local-video',
@@ -285,7 +288,18 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     assert.equal(comfyModels[0]?.supportsReferenceImages, true);
     assert.equal(comfyModels[0]?.capabilities?.maxInputImages, 9);
 
-    for (const notes of ['engine=freevideo', 'engine=h3c']) {
+    assert.equal(comfyModels[1]?.id, 'local/minimax-h3-singularity-v3');
+    assert.deepEqual(comfyModels[1]?.supportedModes, [
+      'text-to-video',
+      'image-to-video',
+      'first-last-frame',
+      'reference-to-video',
+    ]);
+    assert.equal(comfyModels[1]?.supportsFirstLastFrame, true);
+    assert.equal(comfyModels[1]?.supportsReferenceImages, true);
+    assert.equal(comfyModels[1]?.capabilities?.maxInputImages, 9);
+
+    for (const notes of ['engine=freevideo', 'engine=tela', 'engine=h3c']) {
       const otherModels = listLocalVideoModels({
         id: 'local-minimax-h3',
         kind: 'local-video',
@@ -295,6 +309,7 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
         notes,
       });
       assert.equal(otherModels.some((m) => m.id === 'local/minimax-h3-hybrid'), false);
+      assert.equal(otherModels.some((m) => m.id === 'local/minimax-h3-singularity-v3'), false);
     }
 
     const hybridOnlyInfo: Record<string, unknown> = {
@@ -392,11 +407,135 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     assert.ok(mixedWf['8']?.inputs['ref_videos.ref_video_0']);
     assert.ok(mixedWf['8']?.inputs['ref_video_audios.ref_video_audio_0']);
     assert.ok(mixedWf['8']?.inputs['ref_audios.ref_audio_0']);
+
+    const dualInfo: Record<string, unknown> = {
+      ...hybridOnlyInfo,
+      UNETLoader: {
+        input: {
+          required: {
+            unet_name: [
+              [
+                DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+                DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
+                DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet,
+              ],
+            ],
+          },
+        },
+      },
+    };
+
+    const singT2v = tryBuildNativeComfyH3Workflow(dualInfo, {
+      model: 'local/minimax-h3-singularity-v3',
+      mode: 'text-to-video',
+      prompt: 'Wuxia bamboo sword fight',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 101,
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(singT2v['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet);
+    assert.equal(singT2v['2']?.inputs.lora_name, DEFAULT_COMFY_H3_WEIGHTS.dmadLora);
+    assert.equal(singT2v['2']?.inputs.strength_model, 0.8);
+    assert.equal(singT2v['6']?.class_type, 'BlockSparseAttention');
+    assert.equal(singT2v['7']?.class_type, 'MiniMaxH3SigmaShift');
+    assert.equal(singT2v['8']?.class_type, 'MiniMaxH3ImageToVideo');
+    assert.equal(singT2v['12']?.inputs.steps, 12);
+    assert.equal(singT2v['13']?.class_type, 'SelfLiftH3Sampler');
+    assert.equal(singT2v['17']?.inputs.filename_prefix, 'video/opentv_h3_singularity_v3');
+
+    const singFlf = tryBuildNativeComfyH3Workflow(dualInfo, {
+      model: 'local/minimax-h3-singularity-v3',
+      mode: 'first-last-frame',
+      prompt: 'Camera whip pan across rooftop',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 102,
+      firstFrameName: 'first.png',
+      lastFrameName: 'last.png',
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(singFlf['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet);
+    assert.equal(singFlf['8']?.class_type, 'MiniMaxH3ImageToVideo');
+    assert.ok(singFlf['8']?.inputs.first_frame);
+    assert.ok(singFlf['8']?.inputs.last_frame);
+    assert.equal(singFlf['17']?.inputs.filename_prefix, 'video/opentv_h3_singularity_v3');
+
+    const singRef = tryBuildNativeComfyH3Workflow(dualInfo, {
+      model: 'local/minimax-h3-singularity-v3',
+      mode: 'reference-to-video',
+      prompt: 'Sparks flying between blades',
+      width: 480,
+      height: 864,
+      frames: 124,
+      fps: 24,
+      seed: 103,
+      firstFrameName: 'first.png',
+      lastFrameName: 'last.png',
+      refImageNames: ['char.png'],
+      refAudioNames: ['voice.wav'],
+      refVideoNames: ['cam.mp4'],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(singRef['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet);
+    assert.equal(singRef['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.equal(singRef['110']?.class_type, 'MiniMaxH3AddGuide');
+    assert.equal(singRef['111']?.class_type, 'MiniMaxH3AddGuide');
+    assert.ok(singRef['8']?.inputs['ref_videos.ref_video_0']);
+    assert.ok(singRef['8']?.inputs['ref_audios.ref_audio_0']);
+    assert.equal(singRef['17']?.inputs.filename_prefix, 'video/opentv_h3_singularity_v3');
+
+    const hybridStillPicked = tryBuildNativeComfyH3Workflow(dualInfo, {
+      model: 'local/minimax-h3-hybrid',
+      mode: 'text-to-video',
+      prompt: 'Steady dramatic shot',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 104,
+      refImageNames: [],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(hybridStillPicked['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.hybridUnet);
+    assert.equal(hybridStillPicked['17']?.inputs.filename_prefix, 'video/opentv_h3_hybrid');
+
+    const stdRefNeverSingularity = tryBuildNativeComfyH3Workflow(dualInfo, {
+      model: 'local/minimax-h3-ref2va',
+      mode: 'reference-to-video',
+      prompt: 'Standard ref2va',
+      width: 480,
+      height: 864,
+      frames: 124,
+      fps: 24,
+      seed: 105,
+      refImageNames: ['char.png'],
+      pipeline: 'standard',
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(stdRefNeverSingularity['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet);
+
+    assert.throws(
+      () =>
+        tryBuildNativeComfyH3Workflow(hybridOnlyInfo, {
+          model: 'local/minimax-h3-singularity-v3',
+          mode: 'text-to-video',
+          prompt: 'Missing weight test',
+          width: 480,
+          height: 864,
+          frames: 124,
+          fps: 24,
+          seed: 106,
+          refImageNames: [],
+        }),
+      /Singularity V3 model requires missing ComfyUI weight/,
+    );
   });
 
-  it('auto-selects local/minimax-h3-hybrid in connectLocalH3Provider when Hybrid UNET is present', async (t) => {
+  it('auto-selects local/minimax-h3-hybrid first, falling back to singularity-v3 or fl2va in connectLocalH3Provider', async (t) => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-hybrid-connect-'));
-    let unets: string[] = [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet];
+    let unets: string[] = [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet, DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet];
     const mockComfy = createHttpServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/system_stats') {
@@ -425,6 +564,16 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     );
     assert.equal(hybridOutcome.ok, true);
     if (hybridOutcome.ok) assert.equal(hybridOutcome.provider.defaultVideoModel, 'local/minimax-h3-hybrid');
+
+    unets = [DEFAULT_COMFY_H3_WEIGHTS.singularityV3Unet];
+    const singularityOutcome = await connectLocalH3Provider(
+      providers,
+      path.resolve('.'),
+      { baseUrl: `http://127.0.0.1:${port}`, engine: 'comfyui', verify: true },
+      () => true,
+    );
+    assert.equal(singularityOutcome.ok, true);
+    if (singularityOutcome.ok) assert.equal(singularityOutcome.provider.defaultVideoModel, 'local/minimax-h3-singularity-v3');
 
     unets = [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet];
     const fl2vaOutcome = await connectLocalH3Provider(

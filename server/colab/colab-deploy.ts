@@ -375,7 +375,7 @@ def main():
         ("SelfLiftH3Sampler", "upscaler_model"),
     ]:
         for entry in read_combo(final_obj, key, input_key):
-            if isinstance(entry, str) and entry != "none" and any(t in entry.lower() for t in ("minimax", "qwen3vl", "h3_", "moss", "qwen_image", "qwen3.5", "flux2", "seedvr2", "kook", "qwen21")):
+            if isinstance(entry, str) and entry != "none" and any(t in entry.lower() for t in ("minimax", "singularity", "qwen3vl", "h3_", "moss", "qwen_image", "qwen3.5", "flux2", "seedvr2", "kook", "qwen21")):
                 installed_models.append(entry)
 
     result = {

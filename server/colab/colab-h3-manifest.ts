@@ -90,6 +90,13 @@ export const YZ_ULTIMATE_EXTRA_COMPONENTS: readonly ColabH3Component[] = Object.
     group: 'yz-ultimate',
   },
   {
+    subdir: 'diffusion_models',
+    filename: 'Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors',
+    url: 'https://huggingface.co/DataifyResearch/Minimax-h3_Singularity_V3/resolve/main/Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors',
+    approxBytes: 20_967_647_456,
+    group: 'yz-ultimate',
+  },
+  {
     subdir: 'loras',
     filename: 'minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors',
     url: 'https://huggingface.co/myangaa/DMAD/resolve/main/minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors',

@@ -138,6 +138,7 @@ describe('MOSS-Image & Qwen-Image-2.1 Colab integration', () => {
     assert.equal(allNodes.length, new Set(allNodes.map((n) => n.dirName)).size);
     assert.equal(allWorkflows.length, new Set(allWorkflows.map((w) => w.filename)).size);
     assert.ok(allComponents.some((c) => c.filename === 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors'));
+    assert.ok(allComponents.some((c) => c.filename === 'Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors'));
     assert.ok(allComponents.some((c) => c.filename === DEFAULT_COMFY_IMAGE_WEIGHTS.qwenUnet));
     assert.ok(allComponents.some((c) => c.filename === DEFAULT_COMFY_IMAGE_WEIGHTS.mossUnet));
     assert.ok(allComponents.some((c) => c.filename === DEFAULT_COMFY_IMAGE_WEIGHTS.seedvr2Unet));
