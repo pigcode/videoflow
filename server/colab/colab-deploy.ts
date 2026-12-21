@@ -19,6 +19,9 @@ export type {
   ColabWorkflowSpec,
 } from './colab-h3-manifest.ts';
 export {
+  IMAGE_DUAL_COMPONENTS,
+  IMAGE_DUAL_CUSTOM_NODES,
+  IMAGE_DUAL_WORKFLOWS,
   RECOMMENDED_H3_COMPONENTS,
   selectCustomNodesForPreset,
   selectH3ComponentsForPreset,
@@ -301,7 +304,7 @@ def main():
                 emit("OTV_STEP", f"[done] workflow {wf['filename']} ({len(data)} bytes)")
             installed_workflows.append(wf["filename"])
 
-    if server_running and (installed_new_nodes or (CONFIG["preset"] == "yz-ultimate" and not (obj and "SelfLiftH3Sampler" in obj))):
+    if server_running and (installed_new_nodes or (CONFIG["preset"] in ("yz-ultimate", "all-in-one") and not (obj and "SelfLiftH3Sampler" in obj)) or (CONFIG["preset"] in ("image-dual", "all-in-one") and not (obj and "TextEncodeQwenImage21GH" in obj))):
         q = fetch_json(f"{BASE_URL}/queue", timeout=4) or {}
         if len(q.get("queue_running", [])) > 0:
             raise RuntimeError("ComfyUI has an active job; cannot restart to load new custom nodes.")
@@ -344,11 +347,15 @@ def main():
             raise RuntimeError("Timed out waiting for ComfyUI /system_stats on port 8188.")
 
     final_obj = fetch_json(f"{BASE_URL}/object_info", timeout=15)
-    if not final_obj or not ("MiniMaxH3ImageToVideo" in final_obj or "MiniMaxH3ReferenceToVideo" in final_obj):
-        raise RuntimeError("ComfyUI /object_info is missing native MiniMax H3 nodes (requires ComfyUI >= 0.49).")
+    if CONFIG["preset"] != "image-dual":
+        if not final_obj or not ("MiniMaxH3ImageToVideo" in final_obj or "MiniMaxH3ReferenceToVideo" in final_obj):
+            raise RuntimeError("ComfyUI /object_info is missing native MiniMax H3 nodes (requires ComfyUI >= 0.49).")
 
-    if CONFIG["preset"] == "yz-ultimate" and "SelfLiftH3Sampler" not in final_obj:
+    if CONFIG["preset"] in ("yz-ultimate", "all-in-one") and (not final_obj or "SelfLiftH3Sampler" not in final_obj):
         raise RuntimeError("ComfyUI /object_info is missing SelfLiftH3Sampler (comfyui-SelfLift failed to load).")
+
+    if CONFIG["preset"] in ("image-dual", "all-in-one") and (not final_obj or "TextEncodeQwenImage21" not in final_obj or "EmptyFlux2LatentImage" not in final_obj):
+        raise RuntimeError("ComfyUI /object_info is missing Qwen-Image-2.1 or MOSS-Image nodes (requires ComfyUI >= 0.49).")
 
     def read_combo(obj_map, node_name, input_name):
         spec = obj_map.get(node_name, {}).get("input", {}).get("required", {}).get(input_name)
@@ -368,7 +375,7 @@ def main():
         ("SelfLiftH3Sampler", "upscaler_model"),
     ]:
         for entry in read_combo(final_obj, key, input_key):
-            if isinstance(entry, str) and entry != "none" and any(t in entry.lower() for t in ("minimax", "qwen3vl", "h3_")):
+            if isinstance(entry, str) and entry != "none" and any(t in entry.lower() for t in ("minimax", "qwen3vl", "h3_", "moss", "qwen_image", "qwen3.5", "flux2", "seedvr2", "kook", "qwen21")):
                 installed_models.append(entry)
 
     result = {
@@ -484,7 +491,11 @@ export class ColabDeployManager {
       return this.getStatus();
     }
     const preset: ColabDeployPreset =
-      input.preset === 'fl2va' || input.preset === 'ref2va' || input.preset === 'yz-ultimate'
+      input.preset === 'fl2va' ||
+      input.preset === 'ref2va' ||
+      input.preset === 'yz-ultimate' ||
+      input.preset === 'image-dual' ||
+      input.preset === 'all-in-one'
         ? input.preset
         : 'recommended';
     const mirror: ColabDeployMirror = input.mirror === 'cn' ? 'cn' : 'default';

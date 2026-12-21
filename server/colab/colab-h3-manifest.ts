@@ -5,7 +5,7 @@ export interface ColabH3Component {
   filename: string;
   url: string;
   approxBytes: number;
-  group: 'core' | 'fl2va' | 'ref2va' | 'yz-ultimate';
+  group: 'core' | 'fl2va' | 'ref2va' | 'yz-ultimate' | 'image-dual';
 }
 
 export interface ColabCustomNodeSpec {
@@ -178,7 +178,123 @@ export const YZ_ULTIMATE_CUSTOM_NODES: readonly ColabCustomNodeSpec[] = Object.f
   },
 ]);
 
+export const IMAGE_DUAL_COMPONENTS: readonly ColabH3Component[] = Object.freeze([
+  {
+    subdir: 'diffusion_models',
+    filename: 'moss_image_sft_int8_convrot.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors',
+    approxBytes: 5_413_698_958,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'text_encoders',
+    filename: 'qwen3.5_9b_int8_convrot.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors',
+    approxBytes: 9_748_121_532,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'vae',
+    filename: 'flux2-vae.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae.safetensors',
+    approxBytes: 336_211_292,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'loras',
+    filename: 'kook_moss_sft_guanlan.safetensors',
+    url: 'https://huggingface.co/RunningHubAI/rh-kook-moss-sft-lora/resolve/main/KOOK-MOSS-SFT-%E8%A7%82%E6%BE%9C.safetensors',
+    approxBytes: 145_157_232,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'diffusion_models',
+    filename: 'qwen_image_2.1_turbo_int8_convrot.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors',
+    approxBytes: 7_256_787_829,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'text_encoders',
+    filename: 'qwen3vl_8b_int8_convrot.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors',
+    approxBytes: 9_350_798_360,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'vae',
+    filename: 'qwen_image_2.1_vae_bf16.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors',
+    approxBytes: 675_509_688,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'loras',
+    filename: 'qwen21_consistency_gh_v1.0.safetensors',
+    url: 'https://huggingface.co/GooHAI/Qwen-image-2.1_loras/resolve/main/Qwen2.1%20%E4%B8%80%E8%87%B4%E6%80%A7%E6%97%A0%E5%81%8F%E7%A7%BB_GH_V1.0.safetensors',
+    approxBytes: 159_436_400,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'diffusion_models',
+    filename: 'seedvr2_7b_int8_convrot.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors',
+    approxBytes: 8_334_897_976,
+    group: 'image-dual',
+  },
+  {
+    subdir: 'vae',
+    filename: 'seedvr2_ema_vae_fp16.safetensors',
+    url: 'https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors',
+    approxBytes: 501_324_814,
+    group: 'image-dual',
+  },
+]);
+
+export const IMAGE_DUAL_WORKFLOWS: readonly ColabWorkflowSpec[] = Object.freeze([
+  {
+    filename: 'moss-image-colab-a100.json',
+    url: `${GITHUB_H3_ASSETS_BASE}/workflows/moss-image-colab-a100.json`,
+  },
+  {
+    filename: 'qwen-image-2.1-colab-a100.json',
+    url: `${GITHUB_H3_ASSETS_BASE}/workflows/qwen-image-2.1-colab-a100.json`,
+  },
+]);
+
+export const IMAGE_DUAL_CUSTOM_NODES: readonly ColabCustomNodeSpec[] = Object.freeze([
+  { dirName: 'Goohaitools-comfyui', repoUrl: 'https://github.com/goohai/Goohaitools-comfyui.git' },
+  {
+    dirName: 'ComfyUI-KJNodes',
+    repoUrl: 'https://github.com/kijai/ComfyUI-KJNodes.git',
+    pipPackages: ['color-matcher', 'matplotlib', 'mss', 'opencv-python-headless'],
+  },
+]);
+
+function dedupeBy<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 export function selectH3ComponentsForPreset(preset: ColabDeployPreset): ColabH3Component[] {
+  if (preset === 'image-dual') return [...IMAGE_DUAL_COMPONENTS];
+  if (preset === 'all-in-one') {
+    return dedupeBy(
+      [
+        ...RECOMMENDED_H3_COMPONENTS.filter((item) => item.group === 'core'),
+        ...YZ_ULTIMATE_EXTRA_COMPONENTS,
+        ...IMAGE_DUAL_COMPONENTS,
+      ],
+      (item) => item.filename,
+    );
+  }
   if (preset === 'yz-ultimate') {
     return [
       ...RECOMMENDED_H3_COMPONENTS.filter((item) => item.group === 'core'),
@@ -193,9 +309,17 @@ export function selectH3ComponentsForPreset(preset: ColabDeployPreset): ColabH3C
 }
 
 export function selectCustomNodesForPreset(preset: ColabDeployPreset): ColabCustomNodeSpec[] {
+  if (preset === 'image-dual') return [...IMAGE_DUAL_CUSTOM_NODES];
+  if (preset === 'all-in-one') {
+    return dedupeBy([...YZ_ULTIMATE_CUSTOM_NODES, ...IMAGE_DUAL_CUSTOM_NODES], (item) => item.dirName);
+  }
   return preset === 'yz-ultimate' ? [...YZ_ULTIMATE_CUSTOM_NODES] : [];
 }
 
 export function selectWorkflowsForPreset(preset: ColabDeployPreset): ColabWorkflowSpec[] {
+  if (preset === 'image-dual') return [...IMAGE_DUAL_WORKFLOWS];
+  if (preset === 'all-in-one') {
+    return dedupeBy([...YZ_ULTIMATE_WORKFLOWS, ...IMAGE_DUAL_WORKFLOWS], (item) => item.filename);
+  }
   return preset === 'yz-ultimate' ? [...YZ_ULTIMATE_WORKFLOWS] : [];
 }

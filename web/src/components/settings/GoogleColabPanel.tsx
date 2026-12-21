@@ -43,8 +43,10 @@ interface GoogleColabPanelProps {
 const GPU_TIERS: readonly ColabGpuTier[] = ['L4', 'T4', 'A100', 'H100'];
 const PRESETS: ReadonlyArray<{
   id: ColabDeployPreset;
-  key: 'presetRecommended' | 'presetYzUltimate' | 'presetFl2va' | 'presetRef2va';
+  key: 'presetRecommended' | 'presetYzUltimate' | 'presetAllInOne' | 'presetImageDual' | 'presetFl2va' | 'presetRef2va';
 }> = [
+  { id: 'all-in-one', key: 'presetAllInOne' },
+  { id: 'image-dual', key: 'presetImageDual' },
   { id: 'yz-ultimate', key: 'presetYzUltimate' },
   { id: 'recommended', key: 'presetRecommended' },
   { id: 'fl2va', key: 'presetFl2va' },
@@ -520,10 +522,10 @@ export function GoogleColabPanel({ onConnected }: GoogleColabPanelProps) {
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)', flexWrap: 'wrap' }}>
-                        {engine === 'comfyui' && !session.forwardedUrl && (
+                        {engine === 'comfyui' && (
                           <Button
                             type="button"
-                            variant="primary"
+                            variant={session.forwardedUrl ? 'secondary' : 'primary'}
                             size="sm"
                             disabled={isBusy || !detection?.installed || !detection?.sshInstalled}
                             icon={<RiPlayLine size={12} aria-hidden="true" />}

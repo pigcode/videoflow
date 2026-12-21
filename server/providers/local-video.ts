@@ -28,6 +28,8 @@ import {
 } from './h3-tela.ts';
 import { matchingComfyMime } from './comfy-output.ts';
 import { fetchComfyH3ObjectInfo, tryBuildNativeComfyH3Workflow } from '../colab/h3-comfy-workflow.ts';
+import { fetchComfyImageObjectInfo, isComfyImageModel, tryBuildNativeComfyImageWorkflow } from '../colab/image-comfy-workflow.ts';
+import { loopbackFetch } from '../loopback-fetch.ts';
 import { downloadComfyOutputWithRetry, pollComfyHistory } from '../colab/comfy-transfer.ts';
 import { buildLocalVideoModels } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
@@ -77,6 +79,7 @@ export interface LocalImageGenerationOptions {
   resolution?: string;
   referenceImages?: Array<string | Buffer>;
   seed?: number;
+  mode?: string;
   signal?: AbortSignal;
   onProgress?: (status: string) => void | Promise<void>;
 }
@@ -1127,35 +1130,30 @@ export async function generateLocalImage(
   const baseUrl = cleanHttpBaseUrl(opts.baseUrl);
   const seed = opts.seed ?? Math.floor(Math.random() * 2_147_483_647);
 
-  let refName: string | undefined;
-  if (opts.referenceImages?.[0]) {
-    refName = await uploadComfyImage(baseUrl, opts.apiKey, opts.referenceImages[0], 'ref_image.png', opts.signal);
+  const refImageNames: string[] = [];
+  for (const [idx, ref] of (opts.referenceImages?.slice(0, 10) ?? []).entries()) {
+    refImageNames.push(await uploadComfyImage(baseUrl, opts.apiKey, ref, `ref_image_${idx + 1}.png`, opts.signal));
   }
-
-  const workflow: Record<string, unknown> = {
-    '1': {
-      class_type: 'MiniMaxH3ImageGenerate',
-      inputs: {
-        prompt: opts.prompt,
-        ...(opts.negativePrompt ? { negative_prompt: opts.negativePrompt } : {}),
-        width,
-        height,
-        seed,
-        ...(refName ? { reference_image: ['3', 0] } : {}),
-      },
-    },
-    '2': {
-      class_type: 'SaveImage',
-      inputs: {
-        images: ['1', 0],
-        filename_prefix: 'opentv_h3_img',
-      },
-    },
-  };
-  if (refName) {
-    workflow['3'] = {
-      class_type: 'LoadImage',
-      inputs: { image: refName },
+  const refName = refImageNames[0];
+  let workflow: Record<string, unknown> | null = null;
+  if (isComfyImageModel(opts.model) || engine === 'comfyui') {
+    const probed = await fetchComfyImageObjectInfo({
+      baseUrl, headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
+      signal: opts.signal, fetcher: loopbackFetch,
+    });
+    if (isComfyImageModel(opts.model) && !probed.objectInfo) {
+      throw new Error(`Failed to inspect ComfyUI image nodes${probed.probeError ? `: ${probed.probeError}` : '.'}`);
+    }
+    workflow = tryBuildNativeComfyImageWorkflow(probed.objectInfo, {
+      model: opts.model, prompt: opts.prompt, negativePrompt: opts.negativePrompt,
+      aspectRatio: opts.aspectRatio, resolution: opts.resolution, seed, mode: opts.mode, refImageNames,
+    });
+  }
+  if (!workflow) {
+    workflow = {
+      '1': { class_type: 'MiniMaxH3ImageGenerate', inputs: { prompt: opts.prompt, ...(opts.negativePrompt ? { negative_prompt: opts.negativePrompt } : {}), width, height, seed, ...(refName ? { reference_image: ['3', 0] } : {}) } },
+      '2': { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'opentv_h3_img' } },
+      ...(refName ? { '3': { class_type: 'LoadImage', inputs: { image: refName } } } : {}),
     };
   }
 

@@ -29,10 +29,19 @@ function parseArgs(argv: string[]): CliArgs {
       out.session = argv[++i];
     } else if (arg === '--preset' && argv[i + 1]) {
       const val = argv[++i];
-      if (val === 'recommended' || val === 'yz-ultimate' || val === 'fl2va' || val === 'ref2va') {
+      if (
+        val === 'recommended' ||
+        val === 'yz-ultimate' ||
+        val === 'image-dual' ||
+        val === 'all-in-one' ||
+        val === 'fl2va' ||
+        val === 'ref2va'
+      ) {
         out.preset = val;
       } else {
-        throw new Error(`Invalid --preset value: ${val} (expected recommended, yz-ultimate, fl2va, or ref2va)`);
+        throw new Error(
+          `Invalid --preset value: ${val} (expected recommended, yz-ultimate, image-dual, all-in-one, fl2va, or ref2va)`,
+        );
       }
     } else if (arg === '--mirror' && argv[i + 1]) {
       const val = argv[++i];
@@ -51,7 +60,7 @@ function parseArgs(argv: string[]): CliArgs {
       out.configPath = path.resolve(argv[++i]);
     } else if (arg === '-h' || arg === '--help') {
       process.stdout.write(
-        'Usage: node --experimental-strip-types scripts/colab/deploy-h3.ts [--session <name>] [--preset recommended|yz-ultimate|fl2va|ref2va] [--mirror default|cn] [--no-connect] [--keep-alive] [--no-force-ssh] [--config <path>]\n',
+        'Usage: node --experimental-strip-types scripts/colab/deploy-h3.ts [--session <name>] [--preset recommended|yz-ultimate|image-dual|all-in-one|fl2va|ref2va] [--mirror default|cn] [--no-connect] [--keep-alive] [--no-force-ssh] [--config <path>]\n',
       );
       process.exit(0);
     } else {
@@ -93,7 +102,12 @@ async function main(): Promise<void> {
             baseUrl: forwardedUrl,
             engine: 'comfyui',
             verify: true,
-            ...(args.preset === 'yz-ultimate' ? { defaultVideoModel: 'local/minimax-h3-hybrid' } : {}),
+            ...(args.preset === 'yz-ultimate' || args.preset === 'all-in-one'
+              ? { defaultVideoModel: 'local/minimax-h3-hybrid' }
+              : {}),
+            ...(args.preset === 'image-dual' || args.preset === 'all-in-one'
+              ? { defaultImageModel: 'local/qwen-image-2.1' }
+              : {}),
           },
           () => true,
         );

@@ -19,9 +19,13 @@ export interface ConnectLocalH3Input {
   apiKey?: string;
   verify?: boolean;
   defaultVideoModel?: string;
+  defaultImageModel?: string;
 }
 
-async function detectComfyHybridDefault(baseUrl: string, apiKey?: string): Promise<string> {
+async function detectComfyDefaults(
+  baseUrl: string,
+  apiKey?: string,
+): Promise<{ defaultVideoModel: string; defaultImageModel: string }> {
   const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'OpenTV/1.0' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   try {
@@ -30,7 +34,7 @@ async function detectComfyHybridDefault(baseUrl: string, apiKey?: string): Promi
       headers,
       signal: AbortSignal.timeout(3_000),
     });
-    if (!res.ok) return 'local/minimax-h3-fl2va';
+    if (!res.ok) return { defaultVideoModel: 'local/minimax-h3-fl2va', defaultImageModel: '' };
     const json = (await res.json()) as {
       UNETLoader?: { input?: { required?: { unet_name?: unknown[] } } };
     };
@@ -40,14 +44,20 @@ async function detectComfyHybridDefault(baseUrl: string, apiKey?: string): Promi
       : spec?.[0] === 'COMBO' && spec[1] && typeof spec[1] === 'object'
         ? (spec[1] as { options?: unknown }).options
         : [];
-    const options = Array.isArray(rawOpts) ? rawOpts : [];
-    return options.some((item) => typeof item === 'string' && /minimax_h3_hybrid/i.test(item))
+    const options = Array.isArray(rawOpts) ? rawOpts.filter((item): item is string => typeof item === 'string') : [];
+    const defaultVideoModel = options.some((item) => /minimax_h3_hybrid/i.test(item))
       ? 'local/minimax-h3-hybrid'
       : 'local/minimax-h3-fl2va';
+    const defaultImageModel = options.some((item) => /qwen[_-]?image[_-]?2\.?1/i.test(item))
+      ? 'local/qwen-image-2.1'
+      : options.some((item) => /moss[_-]?image/i.test(item))
+        ? 'local/moss-image'
+        : '';
+    return { defaultVideoModel, defaultImageModel };
   } catch (err) {
-    // fail-open: Default to fl2va when probing UNETLoader fails (offline, timeout, or legacy server).
+    // fail-open: Default to fl2va and no image override when probing UNETLoader fails.
     void err;
-    return 'local/minimax-h3-fl2va';
+    return { defaultVideoModel: 'local/minimax-h3-fl2va', defaultImageModel: '' };
   }
 }
 
@@ -124,11 +134,18 @@ export async function connectLocalH3Provider(
     return { ok: false, status: 503, unavailable: true };
   }
 
-  const defaultVideoModel =
-    body.defaultVideoModel ??
-    (engine === 'comfyui' && baseUrl
-      ? await detectComfyHybridDefault(baseUrl, trimmedApiKey)
-      : 'local/minimax-h3-fl2va');
+  const comfyDefaults =
+    engine === 'comfyui' && baseUrl && (body.defaultVideoModel === undefined || body.defaultImageModel === undefined)
+      ? await detectComfyDefaults(baseUrl, trimmedApiKey)
+      : { defaultVideoModel: 'local/minimax-h3-fl2va', defaultImageModel: '' };
+  const defaultVideoModel = body.defaultVideoModel ?? comfyDefaults.defaultVideoModel;
+  const defaultImageModel =
+    body.defaultImageModel ??
+    (engine === 'comfyui'
+      ? comfyDefaults.defaultImageModel
+      : isHttpEngine
+        ? 'local/minimax-h3-image'
+        : '');
 
   const provider = await providers.upsertProvider({
     id: 'local-minimax-h3',
@@ -138,7 +155,7 @@ export async function connectLocalH3Provider(
     baseUrl,
     ...(trimmedApiKey ? { apiKey: trimmedApiKey } : {}),
     defaultVideoModel,
-    defaultImageModel: isHttpEngine && engine !== 'comfyui' ? 'local/minimax-h3-image' : '',
+    defaultImageModel,
     notes: ncnnMeta?.notes ?? `engine=${engine}`,
   });
 

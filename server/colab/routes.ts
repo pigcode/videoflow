@@ -203,7 +203,12 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
   api.post('/colab/deploy', async (c) => {
     const body = await parseJsonObject<ColabDeployInput>(c);
     const preset: ColabDeployPreset =
-      body.preset === 'recommended' || body.preset === 'fl2va' || body.preset === 'ref2va' || body.preset === 'yz-ultimate'
+      body.preset === 'recommended' ||
+      body.preset === 'fl2va' ||
+      body.preset === 'ref2va' ||
+      body.preset === 'yz-ultimate' ||
+      body.preset === 'image-dual' ||
+      body.preset === 'all-in-one'
         ? body.preset
         : 'yz-ultimate';
     const mirror: ColabDeployMirror = body.mirror === 'cn' ? 'cn' : 'default';
@@ -226,7 +231,12 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
               baseUrl: forwardedUrl,
               engine: 'comfyui',
               verify: true,
-              ...(preset === 'yz-ultimate' ? { defaultVideoModel: 'local/minimax-h3-hybrid' } : {}),
+              ...(preset === 'yz-ultimate' || preset === 'all-in-one'
+                ? { defaultVideoModel: 'local/minimax-h3-hybrid' }
+                : {}),
+              ...(preset === 'image-dual' || preset === 'all-in-one'
+                ? { defaultImageModel: 'local/qwen-image-2.1' }
+                : {}),
             },
             h3Enabled,
           );

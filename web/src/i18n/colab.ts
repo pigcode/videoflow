@@ -40,6 +40,8 @@ export interface GoogleColabCopy {
   presetLabel: string;
   presetRecommended: string;
   presetYzUltimate: string;
+  presetAllInOne: string;
+  presetImageDual: string;
   presetFl2va: string;
   presetRef2va: string;
   openWebUiBtn: string;
@@ -101,6 +103,8 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     presetLabel: '推荐模型组件',
     presetRecommended: '推荐全套 · FL2VA + Ref2VA',
     presetYzUltimate: 'YZ 终极版 · Hybrid + SelfLift',
+    presetAllInOne: '全能全家桶 · 视频 + 双剑生图',
+    presetImageDual: '双剑生图 · MOSS + Qwen 2.1',
     presetFl2va: '文生/首尾帧 · FL2VA',
     presetRef2va: '多图一致性 · Ref2VA',
     openWebUiBtn: '打开 ComfyUI',
@@ -160,6 +164,8 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     presetLabel: 'Model Bundle',
     presetRecommended: 'Recommended · FL2VA + Ref2VA',
     presetYzUltimate: 'YZ Ultimate · Hybrid + SelfLift',
+    presetAllInOne: 'All-in-One · H3 Video + Dual Image',
+    presetImageDual: 'Dual Image · MOSS + Qwen 2.1',
     presetFl2va: 'T2V / First-Last · FL2VA',
     presetRef2va: 'Multi-Ref · Ref2VA',
     openWebUiBtn: 'Open ComfyUI',
@@ -219,6 +225,8 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     presetLabel: 'モデル構成',
     presetRecommended: '推奨セット · FL2VA + Ref2VA',
     presetYzUltimate: 'YZ 究極版 · Hybrid + SelfLift',
+    presetAllInOne: 'オールインワン · 動画 + 画像生成',
+    presetImageDual: '画像生成 · MOSS + Qwen 2.1',
     presetFl2va: '生成/前後フレーム · FL2VA',
     presetRef2va: '複数参照 · Ref2VA',
     openWebUiBtn: 'ComfyUI を開く',
@@ -278,6 +286,8 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     presetLabel: '모델 구성',
     presetRecommended: '권장 전체 · FL2VA + Ref2VA',
     presetYzUltimate: 'YZ 얼티밋 · Hybrid + SelfLift',
+    presetAllInOne: '올인원 · 비디오 + 이미지 듀얼',
+    presetImageDual: '이미지 듀얼 · MOSS + Qwen 2.1',
     presetFl2va: 'T2V/첫-끝 프레임 · FL2VA',
     presetRef2va: '다중 참조 · Ref2VA',
     openWebUiBtn: 'ComfyUI 열기',

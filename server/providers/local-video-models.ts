@@ -8,6 +8,8 @@ const h3Models = [
   { id: 'local/minimax-h3-ref2va', aliases: ['local-h3-ref', 'local/h3-ref2va'], modality: 'video' },
   { id: 'local/minimax-h3-image', aliases: ['local-h3-image', 'local/h3-image'], modality: 'image' },
   { id: 'local/minimax-h3-hybrid', aliases: ['local-h3-hybrid', 'local/h3-hybrid', 'minimax-h3-hybrid'], modality: 'video' },
+  { id: 'local/qwen-image-2.1', aliases: ['local-qwen-image', 'local/qwen-image', 'qwen-image-2.1', 'qwen-image-2.1-local'], modality: 'image' },
+  { id: 'local/moss-image', aliases: ['local-moss-image', 'local/moss', 'moss-image', 'moss-image-local'], modality: 'image' },
 ];
 
 export function localH3Model(raw: string) {
@@ -75,7 +77,11 @@ export async function resolveDefaultLocalVideoBinding(
   if (!enabledLocals.length) return undefined;
   const routed = routedH3Model(providers, preferredRaw, undefined, modality);
   const owner = (routed?.ownerId ? enabledLocals.find(p => p.id === routed.ownerId) : undefined) ?? enabledLocals[0];
-  if (modality === 'image' && /\bengine=(?:comfyui|h3-ncnn|h3c)\b/i.test(owner.notes ?? '')) return undefined;
+  if (modality === 'image') {
+    const notes = owner.notes ?? '';
+    if (/\bengine=(?:h3-ncnn|h3c)\b/i.test(notes)) return undefined;
+    if (/\bengine=comfyui\b/i.test(notes) && local.id === 'local/minimax-h3-image') return undefined;
+  }
   return { model: routed?.id ?? local.id, providerId: owner.id };
 }
 
@@ -186,6 +192,60 @@ export function buildLocalVideoModels(
       supportsReferenceImages: true,
       featured: true,
     },
+    ...(engine === 'comfyui'
+      ? [
+          {
+            id: 'local/qwen-image-2.1',
+            name: 'Qwen-Image-2.1 Turbo · Local Free',
+            displayName: 'Qwen-Image-2.1 Turbo · Local Free',
+            providerId,
+            providerKind: 'local-video' as const,
+            modality: 'image' as const,
+            categories: ['TEXT-TO-IMAGE', 'IMAGE-TO-IMAGE', 'EDIT', 'UPSCALE', 'LOCAL'],
+            description: 'Fast 8-step Qwen-Image-2.1 Turbo on ComfyUI supporting T2I, multi-reference editing (up to 10 images), and SeedVR2 2x/4K upscale. $0 cloud cost.',
+            costTier: 'budget-10x' as const,
+            priceUsd: 0,
+            priceUnit: 'image' as const,
+            priceLabel: 'Local · Free',
+            supportedModes: ['text-to-image', 'image-to-image', 'edit', 'multi_ref_i2i', 'upscale'],
+            capabilities: {
+              maxInputImages: 10,
+              resolutions: ['1K', '2K', '4K'],
+              defaultResolution: '1K',
+              aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4'],
+              defaultAspectRatio: '16:9',
+            },
+            aliases: ['local-qwen-image', 'local/qwen-image', 'qwen-image-2.1', 'qwen-image-2.1-local'],
+            supportsReferenceImages: true,
+            featured: true,
+          },
+          {
+            id: 'local/moss-image',
+            name: 'MOSS-Image SFT · Local Free',
+            displayName: 'MOSS-Image SFT · Local Free',
+            providerId,
+            providerKind: 'local-video' as const,
+            modality: 'image' as const,
+            categories: ['TEXT-TO-IMAGE', 'UPSCALE', 'LOCAL'],
+            description: 'High-detail MOSS-Image SFT text-to-image with Skip-Layer Guidance and optional SeedVR2 2x/4K upscale on ComfyUI. $0 cloud cost.',
+            costTier: 'budget-10x' as const,
+            priceUsd: 0,
+            priceUnit: 'image' as const,
+            priceLabel: 'Local · Free',
+            supportedModes: ['text-to-image', 'upscale'],
+            capabilities: {
+              maxInputImages: 0,
+              resolutions: ['1K', '2K', '4K'],
+              defaultResolution: '1K',
+              aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4'],
+              defaultAspectRatio: '16:9',
+            },
+            aliases: ['local-moss-image', 'local/moss', 'moss-image', 'moss-image-local'],
+            supportsReferenceImages: false,
+            featured: true,
+          },
+        ]
+      : []),
     {
       id: h3Models[2].id,
       name: isTela ? 'MiniMax H3 / Ideogram Local · Tela CUDA' : 'MiniMax H3 Local Image',
