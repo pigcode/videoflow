@@ -14,6 +14,7 @@ import {
   selectWorkflowsForPreset,
 } from '../server/colab/colab-deploy.ts';
 import { ColabCliRunner } from '../server/colab/colab-runner.ts';
+import { downloadComfyOutputWithRetry, pollComfyHistory } from '../server/colab/comfy-transfer.ts';
 import { parseWebAssignment } from '../server/colab/colab-web.ts';
 import {
   DEFAULT_COMFY_H3_WEIGHTS,
@@ -434,5 +435,120 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     );
     assert.equal(fl2vaOutcome.ok, true);
     if (fl2vaOutcome.ok) assert.equal(fl2vaOutcome.provider.defaultVideoModel, 'local/minimax-h3-fl2va');
+  });
+
+  it('recovers from transient /history poll errors and stalled or truncated /view downloads', async () => {
+    let pollCalls = 0;
+    const entry = await pollComfyHistory({
+      baseUrl: 'http://mock.invalid:8188',
+      promptId: 'job-1',
+      headers: { Accept: 'application/json' },
+      fetcher: async (_url, init) => {
+        pollCalls += 1;
+        assert.equal(new Headers(init.headers).get('connection'), 'close');
+        if (pollCalls <= 2) throw new Error('Transient socket reset');
+        return new Response(
+          JSON.stringify({ 'job-1': { status: { status_str: 'success', completed: true }, outputs: {} } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      extractOutputs: () => [],
+      initialDelayMs: 5,
+      maxDelayMs: 20,
+      pollTimeoutMs: 500,
+    });
+    assert.equal(pollCalls, 3);
+    assert.equal((entry.status as { completed?: boolean }).completed, true);
+
+    const payload = Buffer.from('0123456789abcdef');
+    let stallAttempts = 0;
+    const stallResult = await downloadComfyOutputWithRetry({
+      url: 'http://mock.invalid:8188/view?filename=test.mp4',
+      headers: {},
+      fetcher: async (_url, init) => {
+        stallAttempts += 1;
+        assert.equal(new Headers(init.headers).get('connection'), 'close');
+        if (stallAttempts === 1) {
+          const stalled = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(payload.subarray(0, 4));
+            },
+          });
+          return new Response(stalled, {
+            status: 200,
+            headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) },
+          });
+        }
+        return new Response(payload, {
+          status: 200,
+          headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) },
+        });
+      },
+      onResponseError: (status) => new Error(`HTTP ${status}`),
+      chunkInactivityMs: 60,
+      retryBaseDelayMs: 10,
+      maxAttempts: 3,
+    });
+    assert.equal(stallAttempts, 2);
+    assert.deepEqual(stallResult.buffer, payload);
+
+    let truncAttempts = 0;
+    const truncResult = await downloadComfyOutputWithRetry({
+      url: 'http://mock.invalid:8188/view?filename=trunc.mp4',
+      headers: {},
+      fetcher: async () => {
+        truncAttempts += 1;
+        if (truncAttempts === 1) {
+          return new Response(payload.subarray(0, 6), {
+            status: 200,
+            headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) },
+          });
+        }
+        return new Response(payload, {
+          status: 200,
+          headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) },
+        });
+      },
+      onResponseError: (status) => new Error(`HTTP ${status}`),
+      retryBaseDelayMs: 10,
+      maxAttempts: 3,
+    });
+    assert.equal(truncAttempts, 2);
+    assert.deepEqual(truncResult.buffer, payload);
+
+    let notFoundAttempts = 0;
+    await assert.rejects(
+      () =>
+        downloadComfyOutputWithRetry({
+          url: 'http://mock.invalid:8188/view?filename=missing.mp4',
+          headers: {},
+          fetcher: async () => {
+            notFoundAttempts += 1;
+            return new Response('missing', { status: 404 });
+          },
+          onResponseError: (status) => new Error(`HTTP ${status}`),
+          retryBaseDelayMs: 10,
+          maxAttempts: 4,
+        }),
+      /HTTP 404/,
+    );
+    assert.equal(notFoundAttempts, 1);
+
+    const aborted = new AbortController();
+    aborted.abort(new Error('user cancelled'));
+    let abortCalls = 0;
+    await assert.rejects(() =>
+      downloadComfyOutputWithRetry({
+        url: 'http://mock.invalid:8188/view?filename=abort.mp4',
+        headers: {},
+        signal: aborted.signal,
+        fetcher: async () => {
+          abortCalls += 1;
+          return new Response(payload, { status: 200 });
+        },
+        onResponseError: (status) => new Error(`HTTP ${status}`),
+      }),
+    );
+    assert.equal(abortCalls, 0);
   });
 });

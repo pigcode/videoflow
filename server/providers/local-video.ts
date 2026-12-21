@@ -28,6 +28,7 @@ import {
 } from './h3-tela.ts';
 import { matchingComfyMime } from './comfy-output.ts';
 import { fetchComfyH3ObjectInfo, tryBuildNativeComfyH3Workflow } from '../colab/h3-comfy-workflow.ts';
+import { downloadComfyOutputWithRetry, pollComfyHistory } from '../colab/comfy-transfer.ts';
 import { buildLocalVideoModels } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
 export { DEFAULT_TELA_URL, isTelaEndpointUrl, pickTelaCheckpointId, validateHttpEndpointUrl };
@@ -414,7 +415,7 @@ async function uploadComfyImage(
 
   const res = await fetch(`${baseUrl}/upload/image`, {
     method: 'POST',
-    headers: buildAuthHeaders(apiKey),
+    headers: buildAuthHeaders(apiKey, { Connection: 'close' }),
     body: form,
     signal: withTimeout(signal, 60_000),
   });
@@ -623,9 +624,9 @@ async function runComfyPromptAndDownload(opts: {
 
   const promptRes = await fetch(`${opts.baseUrl}/prompt`, {
     method: 'POST',
-    headers: buildAuthHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
+    headers: buildAuthHeaders(opts.apiKey, { 'Content-Type': 'application/json', Connection: 'close' }),
     body: JSON.stringify({ prompt: opts.workflow, client_id: clientId }),
-    signal: withTimeout(opts.signal, 30_000),
+    signal: withTimeout(opts.signal, 60_000),
   });
   if (!promptRes.ok) {
     const errText = await promptRes.text().catch(() => '');
@@ -647,50 +648,16 @@ async function runComfyPromptAndDownload(opts: {
 
   await opts.onProgress?.(`Queued local job ${promptId}...`);
 
-  const deadline = Date.now() + 15 * 60_000;
-  let pollDelayMs = 150;
-  let completedEntry: Record<string, unknown> | null = null;
-
-  while (Date.now() < deadline) {
-    if (opts.signal?.aborted) {
-      throw new Error('Local generation cancelled by user');
-    }
-
-    const histRes = await fetch(`${opts.baseUrl}/history/${encodeURIComponent(promptId)}`, {
-      method: 'GET',
-      headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
-      signal: withTimeout(opts.signal, 15_000),
-    });
-
-    if (histRes.ok) {
-      const histJson = (await histRes.json().catch(() => null)) as Record<string, Record<string, unknown>> | null;
-      const entry = histJson?.[promptId];
-      if (entry && typeof entry === 'object') {
-        const statusObj = entry.status as { status_str?: string; completed?: boolean; messages?: unknown[] } | undefined;
-        const statusStr = statusObj?.status_str?.toLowerCase();
-        if (statusStr === 'error' || statusStr === 'failed') {
-          throw new Error(
-            `Local generation failed (${promptId}): ${JSON.stringify(statusObj?.messages ?? statusObj)}`,
-          );
-        }
-        const items = extractComfyOutputs(entry, opts.preferImages);
-        if (statusObj?.completed === true || statusStr === 'success' || items.length > 0) {
-          completedEntry = entry;
-          break;
-        }
-      }
-    }
-
-    await opts.onProgress?.(`Generating locally (${promptId})...`);
-    await delay(pollDelayMs, undefined, { signal: opts.signal }).catch(() => {
-      throw new Error('Local generation cancelled');
-    });
-    pollDelayMs = Math.min(1500, Math.round(pollDelayMs * 1.6));
-  }
-
-  if (!completedEntry) {
-    throw new Error(`Local generation timed out waiting for job ${promptId}`);
-  }
+  const completedEntry = await pollComfyHistory({
+    baseUrl: opts.baseUrl,
+    promptId,
+    headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
+    signal: opts.signal,
+    fetcher: (url, init) => fetch(url, init),
+    extractOutputs: extractComfyOutputs,
+    preferImages: opts.preferImages,
+    onProgress: opts.onProgress,
+  });
 
   const outputItems = extractComfyOutputs(completedEntry, opts.preferImages);
   const outputs: LocalMediaOutput[] = [];
@@ -705,17 +672,15 @@ async function runComfyPromptAndDownload(opts: {
     const viewUrl = `${opts.baseUrl}/view?${qs.toString()}`;
     let buffer: Buffer, header: string | null;
     try {
-      const viewRes = await fetch(viewUrl, {
-        method: 'GET',
+      const downloaded = await downloadComfyOutputWithRetry({
+        url: viewUrl,
         headers: buildAuthHeaders(opts.apiKey),
-        signal: withTimeout(opts.signal, 120_000),
+        signal: opts.signal,
+        fetcher: (url, init) => fetch(url, init),
+        onResponseError: (status) => localResponseError(status, `Failed to download local output (HTTP ${status})`, 'output'),
       });
-      if (!viewRes.ok) {
-        await viewRes.body?.cancel();
-        throw localResponseError(viewRes.status, `Failed to download local output (HTTP ${viewRes.status})`, 'output');
-      }
-      header = viewRes.headers.get('content-type');
-      buffer = Buffer.from(await viewRes.arrayBuffer());
+      header = downloaded.contentType;
+      buffer = downloaded.buffer;
     } catch (error) {
       // A temporary preview can expire or disconnect independently of the result.
       opts.signal?.throwIfAborted();
