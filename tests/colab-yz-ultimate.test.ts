@@ -11,6 +11,7 @@ import {
   buildRemoteH3DeployPython,
   selectCustomNodesForPreset,
   selectH3ComponentsForPreset,
+  selectWorkflowsForPreset,
 } from '../server/colab/colab-deploy.ts';
 import { ColabCliRunner } from '../server/colab/colab-runner.ts';
 import { parseWebAssignment } from '../server/colab/colab-web.ts';
@@ -37,20 +38,33 @@ function fakeChildProcess(): ChildProcess & EventEmitter {
 }
 
 describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
-  it('selects all 10 verified HF components and 4 custom nodes with mirror rewrite and restart guard', () => {
+  it('selects all 12 verified components, 5 custom nodes, and 2 workflows with mirror rewrite and restart guard', () => {
     const comps = selectH3ComponentsForPreset('yz-ultimate');
-    assert.equal(comps.length, 10);
+    assert.equal(comps.length, 12);
     const names = comps.map((c) => c.filename);
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler));
     assert.ok(names.includes('taeh3.safetensors'));
+    assert.ok(names.includes('taeh3_full.safetensors'));
+    assert.ok(names.includes('motion_speed_slider_mmh3_v1.1.safetensors'));
     assert.ok(names.includes('H3_Combat_V2.safetensors'));
     assert.ok(names.includes('H3_Fight_Flow_V1.safetensors'));
     assert.ok(names.includes('Motion_Repair_V2.safetensors'));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.clipName));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.videoVae));
     assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.audioVae));
+
+    const taeh3Full = comps.find((c) => c.filename === 'taeh3_full.safetensors');
+    const motionSlider = comps.find((c) => c.filename === 'motion_speed_slider_mmh3_v1.1.safetensors');
+    assert.equal(
+      taeh3Full?.url,
+      'https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/models/vae_approx/taeh3_full.safetensors',
+    );
+    assert.equal(
+      motionSlider?.url,
+      'https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/models/loras/motion_speed_slider_mmh3_v1.1.safetensors',
+    );
 
     const nodes = selectCustomNodesForPreset('yz-ultimate');
     assert.deepEqual(
@@ -59,10 +73,23 @@ describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
     );
     assert.equal(selectCustomNodesForPreset('recommended').length, 0);
 
+    const workflows = selectWorkflowsForPreset('yz-ultimate');
+    assert.deepEqual(
+      workflows.map((w) => w.filename),
+      ['minimax-h3-yz-ultimate-v2-colab-a100.json', 'minimax-h3-yz-ultimate-v2.json'],
+    );
+    assert.equal(selectWorkflowsForPreset('recommended').length, 0);
+
     const cnPy = buildRemoteH3DeployPython({ preset: 'yz-ultimate', mirror: 'cn' });
     assert.ok(cnPy.includes('https://hf-mirror.com/smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models/'));
     assert.ok(cnPy.includes('https://hf-mirror.com/myangaa/DMAD/'));
     assert.ok(cnPy.includes('https://hf-mirror.com/Alissonerdx/Minimax-H3-ComfyUI/'));
+    assert.ok(cnPy.includes('https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/models/vae_approx/taeh3_full.safetensors'));
+    assert.ok(cnPy.includes('https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/models/loras/motion_speed_slider_mmh3_v1.1.safetensors'));
+    assert.ok(cnPy.includes('https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/workflows/minimax-h3-yz-ultimate-v2-colab-a100.json'));
+    assert.ok(cnPy.includes('https://raw.githubusercontent.com/pigcode/videoflow-h3-assets/main/workflows/minimax-h3-yz-ultimate-v2.json'));
+    assert.ok(!cnPy.includes('hf-mirror.com/pigcode/'));
+    assert.ok(cnPy.includes('"user", "default", "workflows"'));
     assert.ok(cnPy.includes('git", "clone", "--depth", "1"'));
     assert.ok(cnPy.includes('Restarting ComfyUI'));
     assert.ok(cnPy.includes('SelfLiftH3Sampler'));
