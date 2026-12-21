@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { Hono } from 'hono';
+import {
+  buildRemoteH3DeployPython,
+  selectCustomNodesForPreset,
+  selectH3ComponentsForPreset,
+} from '../server/colab/colab-deploy.ts';
+import { ColabCliRunner } from '../server/colab/colab-runner.ts';
+import { parseWebAssignment } from '../server/colab/colab-web.ts';
+import {
+  DEFAULT_COMFY_H3_WEIGHTS,
+  tryBuildNativeComfyH3Workflow,
+} from '../server/colab/h3-comfy-workflow.ts';
+import { registerLocalComputeRoutes } from '../server/colab/routes.ts';
+import { ProviderService } from '../server/providers/store.ts';
+
+function fakeChildProcess(): ChildProcess & EventEmitter {
+  const child = new EventEmitter() as ChildProcess & EventEmitter;
+  Object.assign(child, {
+    pid: 888888,
+    exitCode: null,
+    signalCode: null,
+    kill() {
+      Object.assign(child, { exitCode: 0 });
+      child.emit('exit', 0, null);
+      return true;
+    },
+  });
+  return child;
+}
+
+describe('YZ Ultimate Hybrid + SelfLift Colab preset', () => {
+  it('selects all 10 verified HF components and 4 custom nodes with mirror rewrite and restart guard', () => {
+    const comps = selectH3ComponentsForPreset('yz-ultimate');
+    assert.equal(comps.length, 10);
+    const names = comps.map((c) => c.filename);
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler));
+    assert.ok(names.includes('taeh3.safetensors'));
+    assert.ok(names.includes('H3_Combat_V2.safetensors'));
+    assert.ok(names.includes('H3_Fight_Flow_V1.safetensors'));
+    assert.ok(names.includes('Motion_Repair_V2.safetensors'));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.clipName));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.videoVae));
+    assert.ok(names.includes(DEFAULT_COMFY_H3_WEIGHTS.audioVae));
+
+    const nodes = selectCustomNodesForPreset('yz-ultimate');
+    assert.deepEqual(
+      nodes.map((n) => n.dirName),
+      ['comfyui-SelfLift', 'ComfyUI-KJNodes', 'ComfyUI-VideoHelperSuite', 'Goohaitools-comfyui', 'ComfyUI_Text_Translation'],
+    );
+    assert.equal(selectCustomNodesForPreset('recommended').length, 0);
+
+    const cnPy = buildRemoteH3DeployPython({ preset: 'yz-ultimate', mirror: 'cn' });
+    assert.ok(cnPy.includes('https://hf-mirror.com/smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models/'));
+    assert.ok(cnPy.includes('https://hf-mirror.com/myangaa/DMAD/'));
+    assert.ok(cnPy.includes('https://hf-mirror.com/Alissonerdx/Minimax-H3-ComfyUI/'));
+    assert.ok(cnPy.includes('git", "clone", "--depth", "1"'));
+    assert.ok(cnPy.includes('Restarting ComfyUI'));
+    assert.ok(cnPy.includes('SelfLiftH3Sampler'));
+  });
+
+  it('builds Hybrid + DMAD + BlockSparseAttention + SigmaShift + SelfLiftH3Sampler graph and supports standard opt-out', () => {
+    const objectInfo: Record<string, unknown> = {
+      MiniMaxH3ImageToVideo: {},
+      MiniMaxH3ReferenceToVideo: { input: { required: { ref_image_size: [['match', 'max']] } } },
+      MiniMaxH3AddGuide: {},
+      BlockSparseAttention: {},
+      MiniMaxH3SigmaShift: {},
+      ConditioningZeroOut: {},
+      SelfLiftH3Sampler: {
+        input: { required: { upscaler_model: [['none', DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler]] } },
+      },
+      LoadAudio: {},
+      CreateVideo: {},
+      SaveVideo: {},
+      UNETLoader: {
+        input: {
+          required: {
+            unet_name: [
+              [
+                DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
+                DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+                DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
+              ],
+            ],
+          },
+        },
+      },
+      LoraLoaderModelOnly: {
+        input: {
+          required: {
+            lora_name: [
+              [
+                DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step,
+                DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
+                DEFAULT_COMFY_H3_WEIGHTS.dmadLora,
+              ],
+            ],
+          },
+        },
+      },
+      CLIPLoader: { input: { required: { clip_name: [[DEFAULT_COMFY_H3_WEIGHTS.clipName]] } } },
+      VAELoader: {
+        input: {
+          required: {
+            vae_name: [[DEFAULT_COMFY_H3_WEIGHTS.videoVae, DEFAULT_COMFY_H3_WEIGHTS.audioVae]],
+          },
+        },
+      },
+    };
+
+    const yzWf = tryBuildNativeComfyH3Workflow(objectInfo, {
+      model: 'local/minimax-h3-ref2va',
+      prompt: 'Two characters debating in an office',
+      width: 720,
+      height: 1280,
+      frames: 124,
+      fps: 24,
+      seed: 77,
+      refImageNames: ['a.png', 'b.png'],
+      refAudioNames: ['voice.wav'],
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+
+    assert.equal(yzWf['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.hybridUnet);
+    assert.equal(yzWf['2']?.inputs.lora_name, DEFAULT_COMFY_H3_WEIGHTS.dmadLora);
+    assert.equal(yzWf['2']?.inputs.strength_model, 0.8);
+    assert.equal(yzWf['6']?.class_type, 'BlockSparseAttention');
+    assert.equal(yzWf['6']?.inputs.selection, 'sol-attn');
+    assert.equal(yzWf['6']?.inputs['selection.tau'], 1.3);
+    assert.equal(yzWf['7']?.class_type, 'MiniMaxH3SigmaShift');
+    assert.equal(yzWf['7']?.inputs.shift_video, 12.0);
+    assert.equal(yzWf['7']?.inputs.shift_audio, 3.0);
+    assert.equal(yzWf['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.equal(yzWf['8']?.inputs.width, 768);
+    assert.equal(yzWf['8']?.inputs.height, 1344);
+    assert.equal(yzWf['9']?.class_type, 'ConditioningZeroOut');
+    assert.equal(yzWf['11']?.inputs.sampler_name, 'euler');
+    assert.equal(yzWf['12']?.inputs.scheduler, 'simple');
+    assert.equal(yzWf['12']?.inputs.steps, 12);
+    assert.equal(yzWf['13']?.class_type, 'SelfLiftH3Sampler');
+    assert.equal(yzWf['13']?.inputs.transition_step, 6);
+    assert.equal(yzWf['13']?.inputs.lowres_scale, 0.6);
+    assert.equal(yzWf['13']?.inputs.upscaler_model, DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler);
+    assert.deepEqual(yzWf['13']?.inputs.model, ['7', 0]);
+
+    const stdWf = tryBuildNativeComfyH3Workflow(objectInfo, {
+      model: 'local/minimax-h3-ref2va',
+      prompt: 'Standard fallback',
+      width: 480,
+      height: 864,
+      frames: 124,
+      fps: 24,
+      seed: 12,
+      refImageNames: ['a.png'],
+      pipeline: 'standard',
+    }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+
+    assert.equal(stdWf['1']?.inputs.unet_name, DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet);
+    assert.equal(stdWf['13']?.class_type, 'SamplerCustomAdvanced');
+    assert.equal(stdWf['6'], undefined);
+  });
+
+  it('accepts preset=yz-ultimate on POST /colab/deploy route', async (t) => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'opentv-yz-route-'));
+    const mockComfy = createHttpServer((req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/system_stats') {
+        res.end(JSON.stringify({ system: { comfyui_version: '0.49.0' }, devices: [{ name: 'NVIDIA A100' }] }));
+        return;
+      }
+      res.end(JSON.stringify({ queue_running: [], queue_pending: [] }));
+    });
+    await new Promise<void>((r) => mockComfy.listen(0, '127.0.0.1', () => r()));
+    const port = (mockComfy.address() as { port: number }).port;
+    const webLine = '[?] m-s-yz01 | Hardware: A100 | Variant: GPU';
+    const parsedWeb = parseWebAssignment(webLine)!;
+    let capturedSource = '';
+    const runner = new ColabCliRunner({
+      findBinaryFn: (name) => (name === 'colab' || name === 'ssh' ? `/mock/bin/${name}` : null),
+      execCommandFn: async (_file, args) => {
+        if (args[0] === 'version') return { stdout: 'colab 0.8.1\n', stderr: '' };
+        if (args[0] === 'sessions') return { stdout: `${webLine}\n`, stderr: '' };
+        if (args[0] === 'usage') return { stdout: 'Active assignments: 1\nUsage rate: 13.10 /hr\n', stderr: '' };
+        return { stdout: '', stderr: '' };
+      },
+      execPythonFn: async ({ pythonSource, onLine }) => {
+        capturedSource = pythonSource;
+        const done = '[OTV_DEPLOY_DONE] {"ok":true,"installedModels":["minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors"],"installedCustomNodes":["comfyui-SelfLift"]}';
+        onLine?.(done);
+        return { stdout: `${done}\n`, stderr: '' };
+      },
+      spawnFn: () => fakeChildProcess(),
+      waitForEngineFn: async () => ({ engine: 'comfyui', ready: true, version: '0.49.0', device: 'A100', running: 0, pending: 0 }),
+    });
+    t.after(async () => {
+      await runner.disposeAll();
+      await new Promise<void>((r) => mockComfy.close(() => r()));
+      await rm(tmp, { recursive: true, force: true });
+    });
+
+    const origForward = runner.startPortForward.bind(runner);
+    runner.startPortForward = (opts) => origForward({ ...opts, localPort: port });
+
+    const providers = new ProviderService(path.join(tmp, 'config.json'));
+    const api = new Hono();
+    registerLocalComputeRoutes({
+      api,
+      runner,
+      providers,
+      repoRoot: path.resolve('.'),
+      initialPolicy: undefined,
+      h3Enabled: () => true,
+      unavailable: (c) => c.json({ error: 'disabled' }, 503),
+    });
+
+    const res = await api.request('/colab/deploy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: parsedWeb.name, preset: 'yz-ultimate', mirror: 'default' }),
+    });
+    assert.ok(res.status === 200 || res.status === 202);
+    const done = await runner.deploy.waitForCurrent();
+    assert.equal(done.phase, 'ready', done.error ?? '');
+    assert.equal(done.preset, 'yz-ultimate');
+    assert.ok(capturedSource.includes('comfyui-SelfLift'));
+    assert.ok(capturedSource.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet));
+  });
+});

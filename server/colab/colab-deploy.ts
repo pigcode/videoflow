@@ -9,11 +9,17 @@ import type {
 } from '../../shared/colab-types.ts';
 
 export interface ColabH3Component {
-  subdir: 'vae' | 'text_encoders' | 'diffusion_models' | 'loras';
+  subdir: 'vae' | 'text_encoders' | 'diffusion_models' | 'loras' | 'latent_upscale_models' | 'vae_approx';
   filename: string;
   url: string;
   approxBytes: number;
-  group: 'core' | 'fl2va' | 'ref2va';
+  group: 'core' | 'fl2va' | 'ref2va' | 'yz-ultimate';
+}
+
+export interface ColabCustomNodeSpec {
+  dirName: string;
+  repoUrl: string;
+  pipPackages?: readonly string[];
 }
 
 const GIB = 1024 ** 3;
@@ -77,12 +83,94 @@ export const RECOMMENDED_H3_COMPONENTS: readonly ColabH3Component[] = Object.fre
   },
 ]);
 
+export const YZ_ULTIMATE_EXTRA_COMPONENTS: readonly ColabH3Component[] = Object.freeze([
+  {
+    subdir: 'diffusion_models',
+    filename: 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors',
+    url: 'https://huggingface.co/smhfacct/Minimax-H3-fl2va-ref2va-hybrid-models/resolve/main/minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors',
+    approxBytes: Math.round(19.53 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'loras',
+    filename: 'minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors',
+    url: 'https://huggingface.co/myangaa/DMAD/resolve/main/minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors',
+    approxBytes: Math.round(0.89 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'latent_upscale_models',
+    filename: 'h3_upscaler_lms_v0.1.safetensors',
+    url: 'https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/latent_upscaler/h3_upscaler_lms_v0.1.safetensors',
+    approxBytes: Math.round(0.64 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'vae_approx',
+    filename: 'taeh3.safetensors',
+    url: 'https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/vae_approx/taeh3.safetensors',
+    approxBytes: Math.round(0.01 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'loras',
+    filename: 'H3_Combat_V2.safetensors',
+    url: 'https://huggingface.co/JOKER141/MiniMax-H3-Combat-Base-V2/resolve/main/H3_Combat_V2.safetensors',
+    approxBytes: Math.round(0.14 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'loras',
+    filename: 'H3_Fight_Flow_V1.safetensors',
+    url: 'https://huggingface.co/JOKER141/H3-Fight-Flow-Fight-Interaction-LoRA/resolve/main/H3_Fight_Flow_V1.safetensors',
+    approxBytes: Math.round(0.14 * GIB),
+    group: 'yz-ultimate',
+  },
+  {
+    subdir: 'loras',
+    filename: 'Motion_Repair_V2.safetensors',
+    url: 'https://huggingface.co/JOKER141/MiniMax-H3-General-Motion-Continuity-Repair/resolve/main/Motion_Repair_V2.safetensors',
+    approxBytes: Math.round(0.14 * GIB),
+    group: 'yz-ultimate',
+  },
+]);
+
+export const YZ_ULTIMATE_CUSTOM_NODES: readonly ColabCustomNodeSpec[] = Object.freeze([
+  { dirName: 'comfyui-SelfLift', repoUrl: 'https://github.com/facok/comfyui-SelfLift.git' },
+  {
+    dirName: 'ComfyUI-KJNodes',
+    repoUrl: 'https://github.com/kijai/ComfyUI-KJNodes.git',
+    pipPackages: ['color-matcher', 'matplotlib', 'mss', 'opencv-python-headless'],
+  },
+  {
+    dirName: 'ComfyUI-VideoHelperSuite',
+    repoUrl: 'https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git',
+    pipPackages: ['imageio-ffmpeg', 'opencv-python-headless'],
+  },
+  { dirName: 'Goohaitools-comfyui', repoUrl: 'https://github.com/goohai/Goohaitools-comfyui.git' },
+  {
+    dirName: 'ComfyUI_Text_Translation',
+    repoUrl: 'https://github.com/TFL-TFL/ComfyUI_Text_Translation.git',
+    pipPackages: ['translators'],
+  },
+]);
+
 export function selectH3ComponentsForPreset(preset: ColabDeployPreset): ColabH3Component[] {
+  if (preset === 'yz-ultimate') {
+    return [
+      ...RECOMMENDED_H3_COMPONENTS.filter((item) => item.group === 'core'),
+      ...YZ_ULTIMATE_EXTRA_COMPONENTS,
+    ];
+  }
   return RECOMMENDED_H3_COMPONENTS.filter((item) => {
     if (item.group === 'core') return true;
     if (preset === 'recommended') return true;
     return item.group === preset;
   });
+}
+
+export function selectCustomNodesForPreset(preset: ColabDeployPreset): ColabCustomNodeSpec[] {
+  return preset === 'yz-ultimate' ? [...YZ_ULTIMATE_CUSTOM_NODES] : [];
 }
 
 export function buildRemoteQueueProbePython(remotePort: number): string {
@@ -113,13 +201,19 @@ export function buildRemoteH3DeployPython(opts: {
     approx_bytes: item.approxBytes,
     group: item.group,
   }));
+  const customNodes = selectCustomNodesForPreset(opts.preset).map((node) => ({
+    dir_name: node.dirName,
+    repo_url: node.repoUrl,
+    pip_packages: [...(node.pipPackages ?? [])],
+  }));
   const payloadJson = JSON.stringify({
     preset: opts.preset,
     mirror: opts.mirror,
     components,
+    custom_nodes: customNodes,
   });
 
-  return `import glob, importlib.util, json, os, shutil, subprocess, sys, time, urllib.request
+  return `import glob, importlib.util, json, os, shutil, signal, subprocess, sys, time, urllib.request
 
 CONFIG = json.loads(${JSON.stringify(payloadJson)})
 COMFY_PORT = 8188
@@ -165,8 +259,26 @@ def find_existing_comfy_dirs():
                 dirs.append(cand)
     return dirs
 
-def is_complete_model(path):
-    return os.path.isfile(path) and os.path.getsize(path) > 1_000_000 and not os.path.exists(path + ".aria2")
+def find_running_comfy_pid(target_root=None):
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                cmd = f.read().decode("utf-8", "replace")
+            if "main.py" not in cmd:
+                continue
+            cwd = os.readlink(f"/proc/{entry}/cwd")
+            if os.path.isfile(os.path.join(cwd, "main.py")) and os.path.isdir(os.path.join(cwd, "models")):
+                if target_root is None or os.path.realpath(cwd) == os.path.realpath(target_root):
+                    return int(entry)
+        except Exception:
+            continue
+    return None
+
+def is_complete_model(path, approx_bytes=0):
+    min_bytes = min(1_000_000, max(10_000, int(approx_bytes * 0.5))) if approx_bytes else 1_000_000
+    return os.path.isfile(path) and os.path.getsize(path) >= min_bytes and not os.path.exists(path + ".aria2")
 
 def run_checked(cmd, cwd=None, check=True):
     emit("OTV_STEP", "Running: " + " ".join(cmd[:6]))
@@ -228,6 +340,31 @@ def main():
             else:
                 emit("OTV_STEP", "sageattention wheel unavailable; using PyTorch SDPA")
 
+    installed_new_nodes = False
+    installed_custom_nodes = []
+    if CONFIG.get("custom_nodes"):
+        ensure_apt_tools(["git"])
+        custom_root = os.path.join(comfy_root, "custom_nodes")
+        os.makedirs(custom_root, exist_ok=True)
+        pip_pkgs = []
+        for node in CONFIG["custom_nodes"]:
+            node_dir = os.path.join(custom_root, node["dir_name"])
+            if os.path.isdir(node_dir):
+                emit("OTV_STEP", f"[skip] custom_node {node['dir_name']}")
+            else:
+                emit("OTV_STEP", f"Cloning custom_node {node['dir_name']}")
+                run_checked(["git", "clone", "--depth", "1", node["repo_url"], node_dir])
+                installed_new_nodes = True
+            installed_custom_nodes.append(node["dir_name"])
+            for pkg in node.get("pip_packages", []):
+                if pkg not in pip_pkgs:
+                    pip_pkgs.append(pkg)
+        if pip_pkgs and installed_new_nodes:
+            if shutil.which("uv") is None:
+                run_checked([sys.executable, "-m", "pip", "-q", "install", "uv"])
+            emit("OTV_STEP", "Installing custom_node packages: " + ", ".join(pip_pkgs))
+            run_checked(["uv", "pip", "install", "--system", "-q", *pip_pkgs])
+
     emit("OTV_PHASE", "downloading_models")
     models_root = os.path.join(comfy_root, "models")
     other_roots = [os.path.join(d, "models") for d in find_existing_comfy_dirs() if d != comfy_root]
@@ -235,13 +372,13 @@ def main():
     missing_items = []
     for item in CONFIG["components"]:
         dst = os.path.join(models_root, item["subdir"], item["filename"])
-        if is_complete_model(dst):
+        if is_complete_model(dst, item["approx_bytes"]):
             emit("OTV_STEP", f"[skip] {item['filename']}")
             continue
         reused = False
         for sibling in [*other_roots, *DRIVE_CACHES]:
             src = os.path.join(sibling, item["subdir"], item["filename"])
-            if is_complete_model(src):
+            if is_complete_model(src, item["approx_bytes"]):
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 if src.startswith("/content/drive/"):
                     emit("OTV_STEP", f"[cache] Copying {item['filename']} from Google Drive")
@@ -280,9 +417,27 @@ def main():
                 check=True,
             )
             dst_path = os.path.join(dst_dir, item["filename"])
-            if not is_complete_model(dst_path):
+            if not is_complete_model(dst_path, item["approx_bytes"]):
                 raise RuntimeError(f"Downloaded file missing or incomplete: {item['filename']}")
             emit("OTV_STEP", f"[done] {item['filename']} ({os.path.getsize(dst_path)/(1024**3):.2f} GiB)")
+
+    if server_running and (installed_new_nodes or (CONFIG["preset"] == "yz-ultimate" and not (obj and "SelfLiftH3Sampler" in obj))):
+        q = fetch_json(f"{BASE_URL}/queue", timeout=4) or {}
+        if len(q.get("queue_running", [])) > 0:
+            raise RuntimeError("ComfyUI has an active job; cannot restart to load new custom nodes.")
+        pid = find_running_comfy_pid(comfy_root) or find_running_comfy_pid()
+        if pid:
+            emit("OTV_STEP", f"Restarting ComfyUI (pid {pid}) to load custom nodes...")
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(16):
+                if fetch_json(f"{BASE_URL}/system_stats", timeout=1) is None:
+                    break
+                time.sleep(0.5)
+            else:
+                os.kill(pid, signal.SIGKILL)
+                time.sleep(1)
+            server_running = False
+            comfy_version = None
 
     if not server_running:
         emit("OTV_PHASE", "starting_server")
@@ -312,18 +467,29 @@ def main():
     if not final_obj or not ("MiniMaxH3ImageToVideo" in final_obj or "MiniMaxH3ReferenceToVideo" in final_obj):
         raise RuntimeError("ComfyUI /object_info is missing native MiniMax H3 nodes (requires ComfyUI >= 0.49).")
 
+    if CONFIG["preset"] == "yz-ultimate" and "SelfLiftH3Sampler" not in final_obj:
+        raise RuntimeError("ComfyUI /object_info is missing SelfLiftH3Sampler (comfyui-SelfLift failed to load).")
+
+    def read_combo(obj_map, node_name, input_name):
+        spec = obj_map.get(node_name, {}).get("input", {}).get("required", {}).get(input_name)
+        if isinstance(spec, list) and spec:
+            if isinstance(spec[0], list):
+                return spec[0]
+            if spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict) and isinstance(spec[1].get("options"), list):
+                return spec[1]["options"]
+        return []
+
     installed_models = []
     for key, input_key in [
         ("UNETLoader", "unet_name"),
         ("LoraLoaderModelOnly", "lora_name"),
         ("CLIPLoader", "clip_name"),
         ("VAELoader", "vae_name"),
+        ("SelfLiftH3Sampler", "upscaler_model"),
     ]:
-        spec = final_obj.get(key, {}).get("input", {}).get("required", {}).get(input_key)
-        if isinstance(spec, list) and spec and isinstance(spec[0], list):
-            for entry in spec[0]:
-                if isinstance(entry, str) and ("minimax" in entry.lower() or "qwen3vl" in entry.lower()):
-                    installed_models.append(entry)
+        for entry in read_combo(final_obj, key, input_key):
+            if isinstance(entry, str) and entry != "none" and any(t in entry.lower() for t in ("minimax", "qwen3vl", "h3_")):
+                installed_models.append(entry)
 
     result = {
         "ok": True,
@@ -332,6 +498,7 @@ def main():
         "gpu": gpu_line,
         "preset": CONFIG["preset"],
         "installedModels": sorted(set(installed_models)),
+        "installedCustomNodes": installed_custom_nodes,
     }
     print("[OTV_DEPLOY_DONE] " + json.dumps(result), flush=True)
 
@@ -436,7 +603,9 @@ export class ColabDeployManager {
       return this.getStatus();
     }
     const preset: ColabDeployPreset =
-      input.preset === 'fl2va' || input.preset === 'ref2va' ? input.preset : 'recommended';
+      input.preset === 'fl2va' || input.preset === 'ref2va' || input.preset === 'yz-ultimate'
+        ? input.preset
+        : 'recommended';
     const mirror: ColabDeployMirror = input.mirror === 'cn' ? 'cn' : 'default';
     const controller = new AbortController();
     this.controller = controller;

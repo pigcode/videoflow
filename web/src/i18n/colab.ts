@@ -39,8 +39,10 @@ export interface GoogleColabCopy {
   webWorkflowHint: string;
   presetLabel: string;
   presetRecommended: string;
+  presetYzUltimate: string;
   presetFl2va: string;
   presetRef2va: string;
+  openWebUiBtn: string;
   mirrorCnLabel: string;
   deployAndConnectBtn: string;
   deployingBtn: string;
@@ -98,8 +100,10 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     webWorkflowHint: '1. 在 Google Colab 网页申请并连接 GPU 运行时 → 2. 点击下方「一键部署并接入」，由 CLI 自动部署推荐 MiniMax H3 组件并建立 SSH 隧道。',
     presetLabel: '推荐模型组件',
     presetRecommended: '推荐全套 · FL2VA + Ref2VA',
+    presetYzUltimate: 'YZ 终极版 · Hybrid + SelfLift',
     presetFl2va: '文生/首尾帧 · FL2VA',
     presetRef2va: '多图一致性 · Ref2VA',
+    openWebUiBtn: '打开 ComfyUI',
     mirrorCnLabel: '国内镜像 (hf-mirror)',
     deployAndConnectBtn: '一键部署并接入',
     deployingBtn: '部署中...',
@@ -155,8 +159,10 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     webWorkflowHint: '1. Allocate & connect a GPU runtime in Google Colab Web → 2. Click Deploy & Connect below to install recommended MiniMax H3 models via CLI and attach the SSH tunnel.',
     presetLabel: 'Model Bundle',
     presetRecommended: 'Recommended · FL2VA + Ref2VA',
+    presetYzUltimate: 'YZ Ultimate · Hybrid + SelfLift',
     presetFl2va: 'T2V / First-Last · FL2VA',
     presetRef2va: 'Multi-Ref · Ref2VA',
+    openWebUiBtn: 'Open ComfyUI',
     mirrorCnLabel: 'CN Mirror (hf-mirror)',
     deployAndConnectBtn: 'Deploy & Connect',
     deployingBtn: 'Deploying...',
@@ -212,8 +218,10 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     webWorkflowHint: '1. Google Colab Web で GPU ランタイムを起動 → 2. 下の「デプロイして接続」で CLI から推奨 MiniMax H3 モデルを自動配置し SSH トンネルを接続します。',
     presetLabel: 'モデル構成',
     presetRecommended: '推奨セット · FL2VA + Ref2VA',
+    presetYzUltimate: 'YZ 究極版 · Hybrid + SelfLift',
     presetFl2va: '生成/前後フレーム · FL2VA',
     presetRef2va: '複数参照 · Ref2VA',
+    openWebUiBtn: 'ComfyUI を開く',
     mirrorCnLabel: 'ミラー (hf-mirror)',
     deployAndConnectBtn: 'デプロイして接続',
     deployingBtn: 'デプロイ中...',
@@ -269,8 +277,10 @@ const GOOGLE_COLAB_COPY: Record<Locale, GoogleColabCopy> = {
     webWorkflowHint: '1. Google Colab 웹에서 GPU 런타임을 할당한 뒤 → 2. 아래 "배포 및 연결"을 눌러 CLI로 권장 MiniMax H3 모델을 자동 배포하고 SSH 터널을 연결합니다.',
     presetLabel: '모델 구성',
     presetRecommended: '권장 전체 · FL2VA + Ref2VA',
+    presetYzUltimate: 'YZ 얼티밋 · Hybrid + SelfLift',
     presetFl2va: 'T2V/첫-끝 프레임 · FL2VA',
     presetRef2va: '다중 참조 · Ref2VA',
+    openWebUiBtn: 'ComfyUI 열기',
     mirrorCnLabel: '중국 미러 (hf-mirror)',
     deployAndConnectBtn: '배포 및 연결',
     deployingBtn: '배포 중...',

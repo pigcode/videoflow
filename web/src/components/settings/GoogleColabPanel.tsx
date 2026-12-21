@@ -5,6 +5,7 @@ import RiArrowUpSLine from 'open-design-ui/icons/arrow-up-s-line';
 import RiCheckLine from 'open-design-ui/icons/check-line';
 import RiCloudLine from 'open-design-ui/icons/cloud-line';
 import RiCpuLine from 'open-design-ui/icons/cpu-line';
+import RiExternalLinkLine from 'open-design-ui/icons/external-link-line';
 import RiLinkUnlink from 'open-design-ui/icons/link-unlink';
 import RiPlayLine from 'open-design-ui/icons/play-line';
 import RiPlugLine from 'open-design-ui/icons/plug-line';
@@ -42,9 +43,10 @@ interface GoogleColabPanelProps {
 const GPU_TIERS: readonly ColabGpuTier[] = ['L4', 'T4', 'A100', 'H100'];
 const PRESETS: ReadonlyArray<{
   id: ColabDeployPreset;
-  key: 'presetRecommended' | 'presetFl2va' | 'presetRef2va';
+  key: 'presetRecommended' | 'presetYzUltimate' | 'presetFl2va' | 'presetRef2va';
 }> = [
   { id: 'recommended', key: 'presetRecommended' },
+  { id: 'yz-ultimate', key: 'presetYzUltimate' },
   { id: 'fl2va', key: 'presetFl2va' },
   { id: 'ref2va', key: 'presetRef2va' },
 ];
@@ -536,16 +538,30 @@ export function GoogleColabPanel({ onConnected }: GoogleColabPanelProps) {
                           </Button>
                         )}
                         {session.forwardedUrl ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={isBusy}
-                            icon={<RiLinkUnlink size={12} aria-hidden="true" />}
-                            onClick={() => void handleDisconnect(session.name)}
-                          >
-                            <span>{copy.disconnectBtn}</span>
-                          </Button>
+                          <>
+                            {engine === 'comfyui' && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                icon={<RiExternalLinkLine size={12} aria-hidden="true" />}
+                                data-testid={`google-colab-open-webui-${session.name}`}
+                                onClick={() => window.open(session.forwardedUrl!, '_blank', 'noopener,noreferrer')}
+                              >
+                                <span>{copy.openWebUiBtn}</span>
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={isBusy}
+                              icon={<RiLinkUnlink size={12} aria-hidden="true" />}
+                              onClick={() => void handleDisconnect(session.name)}
+                            >
+                              <span>{copy.disconnectBtn}</span>
+                            </Button>
+                          </>
                         ) : (
                           <Button
                             type="button"

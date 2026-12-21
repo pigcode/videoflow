@@ -1,9 +1,12 @@
 export const DEFAULT_COMFY_H3_WEIGHTS = Object.freeze({
   fl2vaUnet: 'minimax_h3_fl2va_pruned_int8_convrot.safetensors',
   ref2vaUnet: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+  hybridUnet: 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors',
   fl2vaLora8Step: 'minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
   ref2vaLora8Step: 'minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors',
   ref2vaLora4Step: 'minimax_h3_ref2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors',
+  dmadLora: 'minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors',
+  selfLiftUpscaler: 'h3_upscaler_lms_v0.1.safetensors',
   clipName: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
   videoVae: 'minimax_h3_video_vae_int8_convrot.safetensors',
   audioVae: 'minimax_h3_audio_vae_fp32.safetensors',
@@ -13,6 +16,10 @@ export const TARGET_COMFY_H3_NODES = [
   'MiniMaxH3ReferenceToVideo',
   'MiniMaxH3ImageToVideo',
   'MiniMaxH3AddGuide',
+  'SelfLiftH3Sampler',
+  'BlockSparseAttention',
+  'MiniMaxH3SigmaShift',
+  'ConditioningZeroOut',
   'CreateVideo',
   'SaveVideo',
   'LoadAudio',
@@ -130,6 +137,7 @@ export interface NativeComfyH3WorkflowOptions {
   refImageNames: string[];
   refAudioNames?: string[];
   steps?: number;
+  pipeline?: 'auto' | 'yz-ultimate' | 'standard';
 }
 
 function readComboOptions(
@@ -232,45 +240,84 @@ export function tryBuildNativeComfyH3Workflow(
     /minimax.*h3.*audio.*vae/i,
     DEFAULT_COMFY_H3_WEIGHTS.audioVae,
   );
-  const unetPick = useRef2v
-    ? pickExactOrMatch(
-        unets,
-        [DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet],
-        /minimax.*h3.*ref2va/i,
-        DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
-      )
-    : pickExactOrMatch(
-        unets,
-        [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet],
-        /minimax.*h3.*fl2va/i,
-        DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
-      );
+  const hasHybridUnet =
+    unets.length > 0 &&
+    (unets.includes(DEFAULT_COMFY_H3_WEIGHTS.hybridUnet) ||
+      unets.some((u) => /minimax.*h3.*hybrid.*ref2va/i.test(u)));
+  const hasDmadLora =
+    loras.length > 0 &&
+    (loras.includes(DEFAULT_COMFY_H3_WEIGHTS.dmadLora) ||
+      loras.some((l) => /minimax.*h3.*dmad/i.test(l)));
+  const upscalers = readComboOptions(objectInfo, 'SelfLiftH3Sampler', 'upscaler_model');
+  const hasSelfLiftNode =
+    Object.hasOwn(objectInfo, 'SelfLiftH3Sampler') && Object.hasOwn(objectInfo, 'ConditioningZeroOut');
+  const hasH3Upscaler = upscalers.some((u) => u !== 'none' && /h3/i.test(u));
+  const allowYz = opts.pipeline !== 'standard' && opts.steps !== 4;
+  const useHybrid = allowYz && useRef2v && hasHybridUnet;
+  const useDmad = allowYz && useRef2v && hasDmadLora && (useHybrid || hasSelfLiftNode || !hasRef2vaUnet || opts.pipeline === 'yz-ultimate');
+  const useSelfLift = allowYz && hasSelfLiftNode && hasH3Upscaler && (useHybrid || useDmad || opts.pipeline === 'yz-ultimate');
 
-  const loraPick = useRef2v
+  const unetPick = useHybrid
+    ? pickExactOrMatch(
+        unets,
+        [DEFAULT_COMFY_H3_WEIGHTS.hybridUnet],
+        /minimax.*h3.*hybrid.*ref2va/i,
+        DEFAULT_COMFY_H3_WEIGHTS.hybridUnet,
+      )
+    : useRef2v
+      ? pickExactOrMatch(
+          unets,
+          [DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet],
+          /minimax.*h3.*ref2va/i,
+          DEFAULT_COMFY_H3_WEIGHTS.ref2vaUnet,
+        )
+      : pickExactOrMatch(
+          unets,
+          [DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet],
+          /minimax.*h3.*fl2va/i,
+          DEFAULT_COMFY_H3_WEIGHTS.fl2vaUnet,
+        );
+
+  const loraPick = useDmad
     ? pickExactOrMatch(
         loras,
-        opts.steps === 4
-          ? [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step]
-          : [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step],
-        /minimax.*h3.*ref2v.*turbo/i,
-        opts.steps === 4 ? DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step : DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
+        [DEFAULT_COMFY_H3_WEIGHTS.dmadLora],
+        /minimax.*h3.*dmad/i,
+        DEFAULT_COMFY_H3_WEIGHTS.dmadLora,
       )
-    : pickExactOrMatch(
-        loras,
-        [DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step],
-        /minimax.*h3.*fl2v.*turbo/i,
-        DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step,
-      );
+    : useRef2v
+      ? pickExactOrMatch(
+          loras,
+          opts.steps === 4
+            ? [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step]
+            : [DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step, DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step],
+          /minimax.*h3.*ref2v.*turbo/i,
+          opts.steps === 4 ? DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora4Step : DEFAULT_COMFY_H3_WEIGHTS.ref2vaLora8Step,
+        )
+      : pickExactOrMatch(
+          loras,
+          [DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step],
+          /minimax.*h3.*fl2v.*turbo/i,
+          DEFAULT_COMFY_H3_WEIGHTS.fl2vaLora8Step,
+        );
 
   const { width, height, length, fps } = normalizeH3Dimensions(
     opts.width,
     opts.height,
     opts.frames,
-    useRef2v && /768p/i.test(loraPick.name),
+    useRef2v && (useSelfLift || /768p/i.test(loraPick.name)),
   );
 
   const useLora = loraPick.matched && (loras.length > 0 || Boolean(loraPick.name));
-  const steps = useLora ? (/4step/i.test(loraPick.name) ? 4 : 8) : 20;
+  const steps = useSelfLift
+    ? opts.steps && opts.steps >= 4
+      ? opts.steps
+      : 12
+    : useLora
+      ? /4step/i.test(loraPick.name)
+        ? 4
+        : 8
+      : 20;
 
   const wf: Record<string, unknown> = {
     '1': {
@@ -294,10 +341,38 @@ export function tryBuildNativeComfyH3Workflow(
   if (useLora) {
     wf['2'] = {
       class_type: 'LoraLoaderModelOnly',
-      inputs: { model: ['1', 0], lora_name: loraPick.name, strength_model: 1.0 },
+      inputs: { model: ['1', 0], lora_name: loraPick.name, strength_model: useDmad ? 0.8 : 1.0 },
     };
   }
   const modelRef: [string, number] = useLora ? ['2', 0] : ['1', 0];
+  let patchedModelRef: [string, number] = modelRef;
+  if (useSelfLift || useHybrid) {
+    if (Object.hasOwn(objectInfo, 'BlockSparseAttention')) {
+      wf['6'] = {
+        class_type: 'BlockSparseAttention',
+        inputs: {
+          model: patchedModelRef,
+          selection: 'sol-attn',
+          'selection.tau': 1.3,
+          start_percent: 0.2,
+          end_percent: 1.0,
+          dense_blocks: '',
+          min_tokens: 12288,
+          extra_tokens: 256,
+          sink_conditioning: 'exact_kv_and_rows',
+          verbose: false,
+        },
+      };
+      patchedModelRef = ['6', 0];
+    }
+    if (Object.hasOwn(objectInfo, 'MiniMaxH3SigmaShift')) {
+      wf['7'] = {
+        class_type: 'MiniMaxH3SigmaShift',
+        inputs: { model: patchedModelRef, shift_video: 12.0, shift_audio: 3.0 },
+      };
+      patchedModelRef = ['7', 0];
+    }
+  }
 
   let nextId = 20;
   const loadImageNode = (filename: string): [string, number] => {
@@ -386,17 +461,54 @@ export function tryBuildNativeComfyH3Workflow(
     wf['8'] = { class_type: 'MiniMaxH3ImageToVideo', inputs: i2vInputs };
   }
 
-  wf['9'] = { class_type: 'BasicGuider', inputs: { model: modelRef, conditioning: conditioningRef } };
-  wf['10'] = { class_type: 'RandomNoise', inputs: { noise_seed: opts.seed } };
-  wf['11'] = { class_type: 'KSamplerSelect', inputs: { sampler_name: 'res_multistep' } };
-  wf['12'] = {
-    class_type: 'BasicScheduler',
-    inputs: { model: modelRef, scheduler: 'simple', steps, denoise: 1.0 },
-  };
-  wf['13'] = {
-    class_type: 'SamplerCustomAdvanced',
-    inputs: { noise: ['10', 0], guider: ['9', 0], sampler: ['11', 0], sigmas: ['12', 0], latent_image: ['8', 1] },
-  };
+  if (useSelfLift) {
+    const upscalerPick = pickExactOrMatch(
+      upscalers.filter((u) => u !== 'none'),
+      [DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler],
+      /h3.*upscaler/i,
+      DEFAULT_COMFY_H3_WEIGHTS.selfLiftUpscaler,
+    );
+    wf['9'] = { class_type: 'ConditioningZeroOut', inputs: { conditioning: conditioningRef } };
+    wf['11'] = { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } };
+    wf['12'] = {
+      class_type: 'BasicScheduler',
+      inputs: { model: patchedModelRef, scheduler: 'simple', steps, denoise: 1.0 },
+    };
+    wf['13'] = {
+      class_type: 'SelfLiftH3Sampler',
+      inputs: {
+        model: patchedModelRef,
+        positive: conditioningRef,
+        negative: ['9', 0],
+        vae: ['4', 0],
+        latent_image: ['8', 1],
+        sampler: ['11', 0],
+        sigmas: ['12', 0],
+        seed: opts.seed,
+        cfg: 1.0,
+        transition_step: Math.max(1, Math.min(steps - 2, Math.floor(steps / 2))),
+        lowres_scale: 0.6,
+        rho: 0.0,
+        w_min: 0.5,
+        w_max: 1.0,
+        upscaler_model: upscalerPick.name,
+        highres_tiling: false,
+        upscaler_unload: true,
+      },
+    };
+  } else {
+    wf['9'] = { class_type: 'BasicGuider', inputs: { model: patchedModelRef, conditioning: conditioningRef } };
+    wf['10'] = { class_type: 'RandomNoise', inputs: { noise_seed: opts.seed } };
+    wf['11'] = { class_type: 'KSamplerSelect', inputs: { sampler_name: 'res_multistep' } };
+    wf['12'] = {
+      class_type: 'BasicScheduler',
+      inputs: { model: patchedModelRef, scheduler: 'simple', steps, denoise: 1.0 },
+    };
+    wf['13'] = {
+      class_type: 'SamplerCustomAdvanced',
+      inputs: { noise: ['10', 0], guider: ['9', 0], sampler: ['11', 0], sigmas: ['12', 0], latent_image: ['8', 1] },
+    };
+  }
   wf['14'] = { class_type: 'VAEDecode', inputs: { samples: ['13', 0], vae: ['4', 0] } };
   wf['15'] = { class_type: 'VAEDecodeAudio', inputs: { samples: ['13', 0], vae: ['5', 0] } };
   wf['16'] = { class_type: 'CreateVideo', inputs: { images: ['14', 0], audio: ['15', 0], fps } };

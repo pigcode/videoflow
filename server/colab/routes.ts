@@ -203,7 +203,9 @@ export function registerLocalComputeRoutes(deps: LocalComputeRouteDeps): void {
   api.post('/colab/deploy', async (c) => {
     const body = await parseJsonObject<ColabDeployInput>(c);
     const preset: ColabDeployPreset =
-      body.preset === 'fl2va' || body.preset === 'ref2va' ? body.preset : 'recommended';
+      body.preset === 'fl2va' || body.preset === 'ref2va' || body.preset === 'yz-ultimate'
+        ? body.preset
+        : 'recommended';
     const mirror: ColabDeployMirror = body.mirror === 'cn' ? 'cn' : 'default';
     const deploy = await runner.deploy.startDeploy(
       {

@@ -29,10 +29,10 @@ function parseArgs(argv: string[]): CliArgs {
       out.session = argv[++i];
     } else if (arg === '--preset' && argv[i + 1]) {
       const val = argv[++i];
-      if (val === 'recommended' || val === 'fl2va' || val === 'ref2va') {
+      if (val === 'recommended' || val === 'yz-ultimate' || val === 'fl2va' || val === 'ref2va') {
         out.preset = val;
       } else {
-        throw new Error(`Invalid --preset value: ${val} (expected recommended, fl2va, or ref2va)`);
+        throw new Error(`Invalid --preset value: ${val} (expected recommended, yz-ultimate, fl2va, or ref2va)`);
       }
     } else if (arg === '--mirror' && argv[i + 1]) {
       const val = argv[++i];
@@ -51,7 +51,7 @@ function parseArgs(argv: string[]): CliArgs {
       out.configPath = path.resolve(argv[++i]);
     } else if (arg === '-h' || arg === '--help') {
       process.stdout.write(
-        'Usage: node --experimental-strip-types scripts/colab/deploy-h3.ts [--session <name>] [--preset recommended|fl2va|ref2va] [--mirror default|cn] [--no-connect] [--keep-alive] [--no-force-ssh] [--config <path>]\n',
+        'Usage: node --experimental-strip-types scripts/colab/deploy-h3.ts [--session <name>] [--preset recommended|yz-ultimate|fl2va|ref2va] [--mirror default|cn] [--no-connect] [--keep-alive] [--no-force-ssh] [--config <path>]\n',
       );
       process.exit(0);
     } else {

@@ -2,7 +2,7 @@ export type ColabGpuTier = 'T4' | 'L4' | 'A100' | 'H100' | 'TPU' | 'CPU';
 
 export type ColabExternalEngine = 'comfyui' | 'sglang' | 'tela';
 
-export type ColabDeployPreset = 'recommended' | 'fl2va' | 'ref2va';
+export type ColabDeployPreset = 'recommended' | 'yz-ultimate' | 'fl2va' | 'ref2va';
 
 export type ColabDeployMirror = 'default' | 'cn';
 
