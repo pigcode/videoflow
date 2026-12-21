@@ -27,7 +27,7 @@ import {
   validateHttpEndpointUrl,
 } from './h3-tela.ts';
 import { matchingComfyMime } from './comfy-output.ts';
-import { tryBuildNativeComfyH3Workflow } from '../colab/h3-comfy-workflow.ts';
+import { fetchComfyH3ObjectInfo, tryBuildNativeComfyH3Workflow } from '../colab/h3-comfy-workflow.ts';
 import { buildLocalVideoModels } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
 export { DEFAULT_TELA_URL, isTelaEndpointUrl, pickTelaCheckpointId, validateHttpEndpointUrl };
@@ -477,20 +477,17 @@ async function buildComfyVideoWorkflow(opts: {
   });
   if (custom) return custom;
 
-  // Probe /object_info softly to adapt to FreeVideo or native ComfyUI 0.49+ H3 nodes
-  let objectInfo: Record<string, unknown> | null = null;
-  let objectInfoKeys: string[] = [];
-  try {
-    const infoRes = await fetch(`${opts.baseUrl}/object_info`, {
-      method: 'GET',
-      headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
-      signal: withTimeout(opts.signal, 3_000),
-    });
-    if (infoRes.ok) {
-      const infoJson = (await infoRes.json().catch(() => null)) as Record<string, unknown> | null;
-      if (infoJson && typeof infoJson === 'object') { objectInfo = infoJson; objectInfoKeys = Object.keys(infoJson); }
-    }
-  } catch { /* fail soft and use default workflow graph */ }
+  // Probe targeted /object_info/<Node> first (with TTL cache), then fall back to full /object_info.
+  const { objectInfo, probeError } = await fetchComfyH3ObjectInfo({
+    baseUrl: opts.baseUrl,
+    headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
+    signal: opts.signal,
+    fetcher: (url, init) => fetch(url, init),
+  });
+  if (!objectInfo && probeError) {
+    throw new Error(`ComfyUI /object_info probe failed: ${probeError}. Check the local ComfyUI / Colab tunnel and retry.`);
+  }
+  const objectInfoKeys = objectInfo ? Object.keys(objectInfo) : [];
 
   const freeVideoNode = objectInfoKeys.find((k) => /^(FreeVideoMiniMaxH3|FreeVideoGenerate|MiniMaxH3Generate)$/i.test(k));
   const workflow: Record<string, unknown> = {};

@@ -9,6 +9,114 @@ export const DEFAULT_COMFY_H3_WEIGHTS = Object.freeze({
   audioVae: 'minimax_h3_audio_vae_fp32.safetensors',
 });
 
+export const TARGET_COMFY_H3_NODES = [
+  'MiniMaxH3ReferenceToVideo',
+  'MiniMaxH3ImageToVideo',
+  'MiniMaxH3AddGuide',
+  'CreateVideo',
+  'SaveVideo',
+  'LoadAudio',
+  'UNETLoader',
+  'LoraLoaderModelOnly',
+  'CLIPLoader',
+  'VAELoader',
+] as const;
+
+const COMFY_OBJECT_INFO_CACHE_TTL_MS = 120_000;
+const comfyObjectInfoCache = new Map<string, { objectInfo: Record<string, unknown>; expiresAt: number }>();
+
+export function clearComfyObjectInfoCacheForTests(): void {
+  comfyObjectInfoCache.clear();
+}
+
+function hasNativeComfyH3Nodes(objectInfo: Record<string, unknown>): boolean {
+  return (
+    Object.hasOwn(objectInfo, 'CreateVideo') &&
+    Object.hasOwn(objectInfo, 'SaveVideo') &&
+    (Object.hasOwn(objectInfo, 'MiniMaxH3ReferenceToVideo') || Object.hasOwn(objectInfo, 'MiniMaxH3ImageToVideo'))
+  );
+}
+
+function buildProbeSignal(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+}
+
+export async function fetchComfyH3ObjectInfo(opts: {
+  baseUrl: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+  fetcher: (url: string, init: RequestInit) => Promise<Response>;
+  targetedTimeoutMs?: number;
+  fullTimeoutMs?: number;
+  cacheTtlMs?: number;
+}): Promise<{ objectInfo: Record<string, unknown> | null; probeError?: string }> {
+  const key = opts.baseUrl.replace(/\/+$/, '');
+  const ttl = opts.cacheTtlMs ?? COMFY_OBJECT_INFO_CACHE_TTL_MS;
+  const cached = comfyObjectInfoCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { objectInfo: cached.objectInfo };
+  }
+
+  const targeted: Record<string, unknown> = {};
+  const targetedErrors: string[] = [];
+  const targetedTimeoutMs = opts.targetedTimeoutMs ?? 12_000;
+  await Promise.all(
+    TARGET_COMFY_H3_NODES.map(async (node) => {
+      try {
+        const res = await opts.fetcher(`${key}/object_info/${node}`, {
+          method: 'GET',
+          headers: opts.headers,
+          signal: buildProbeSignal(opts.signal, targetedTimeoutMs),
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json && typeof json === 'object' && !Array.isArray(json)) {
+          Object.assign(targeted, json);
+        }
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        targetedErrors.push(err instanceof Error ? err.message : String(err));
+      }
+    }),
+  );
+  if (hasNativeComfyH3Nodes(targeted)) {
+    if (ttl > 0) comfyObjectInfoCache.set(key, { objectInfo: targeted, expiresAt: Date.now() + ttl });
+    return { objectInfo: targeted };
+  }
+
+  let lastError: string | undefined;
+  const fullTimeoutMs = opts.fullTimeoutMs ?? 15_000;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await opts.fetcher(`${key}/object_info`, {
+        method: 'GET',
+        headers: opts.headers,
+        signal: buildProbeSignal(opts.signal, fullTimeoutMs),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && typeof json === 'object' && !Array.isArray(json)) {
+          const info = json as Record<string, unknown>;
+          if (ttl > 0 && Object.keys(info).length > 0) {
+            comfyObjectInfoCache.set(key, { objectInfo: info, expiresAt: Date.now() + ttl });
+          }
+          return { objectInfo: info };
+        }
+        lastError = 'Invalid JSON response from /object_info';
+      } else if (res.status === 404 || res.status === 405) {
+        return { objectInfo: null };
+      } else {
+        lastError = `HTTP ${res.status}`;
+      }
+    } catch (err) {
+      if (opts.signal?.aborted) throw err;
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  return { objectInfo: null, probeError: lastError ?? targetedErrors[0] };
+}
+
 export interface NativeComfyH3WorkflowOptions {
   model: string;
   prompt: string;

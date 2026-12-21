@@ -20,11 +20,11 @@ import {
   buildRemoteH3DeployPython,
   selectH3ComponentsForPreset,
 } from '../server/colab/colab-deploy.ts';
-import { tryBuildNativeComfyH3Workflow } from '../server/colab/h3-comfy-workflow.ts';
+import { clearComfyObjectInfoCacheForTests, fetchComfyH3ObjectInfo, tryBuildNativeComfyH3Workflow } from '../server/colab/h3-comfy-workflow.ts';
 import { createServer } from '../server/index.ts';
 import { connectLocalH3Provider } from '../server/providers/h3-connect.ts';
 import { resolveDefaultLocalVideoBinding } from '../server/providers/local-video-models.ts';
-import { listLocalVideoModels } from '../server/providers/local-video.ts';
+import { generateLocalVideo, listLocalVideoModels } from '../server/providers/local-video.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { ProviderService } from '../server/providers/store.ts';
 
@@ -723,5 +723,58 @@ describe('Google Colab GPU compute integration', () => {
     const vidData: { model?: string; providerId?: string } = {};
     routing?.bind('video', vidData);
     assert.deepEqual(vidData, { model: 'local/minimax-h3-ref2va', providerId: 'local-minimax-h3' });
+  });
+
+  it('probes targeted /object_info/<Node> with cache and avoids misleading single-ref errors on failure', async (t) => {
+    clearComfyObjectInfoCacheForTests();
+    const hits: string[] = [];
+    let failAll = false;
+    const nodeSpecs: Record<string, unknown> = {
+      MiniMaxH3ReferenceToVideo: { input: { required: { ref_image_size: [['match', 'max']] } } },
+      CreateVideo: { input: { required: {} } },
+      SaveVideo: { input: { required: {} } },
+    };
+    const srv = createHttpServer((req, res) => {
+      const p = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      hits.push(p);
+      if (p === '/upload/image') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ name: 'ref.png', subfolder: '' }));
+        return;
+      }
+      if (failAll) { res.writeHead(503); res.end('down'); return; }
+      if (p === '/object_info') { res.writeHead(500); res.end('too big'); return; }
+      const node = p.startsWith('/object_info/') ? p.slice('/object_info/'.length) : '';
+      if (node && Object.hasOwn(nodeSpecs, node)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ [node]: nodeSpecs[node] }));
+        return;
+      }
+      res.writeHead(404); res.end();
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    t.after(async () => { clearComfyObjectInfoCacheForTests(); await new Promise<void>((r) => srv.close(() => r())); });
+    const baseUrl = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+
+    const first = await fetchComfyH3ObjectInfo({ baseUrl, fetcher: (u, init) => fetch(u, init) });
+    assert.equal(first.probeError, undefined);
+    assert.ok(first.objectInfo && Object.hasOwn(first.objectInfo, 'MiniMaxH3ReferenceToVideo'));
+    assert.equal(hits.includes('/object_info'), false, 'must avoid full /object_info when targeted probe succeeds');
+    const wf = tryBuildNativeComfyH3Workflow(first.objectInfo, { model: 'local/minimax-h3-ref2va', prompt: 'hi', width: 720, height: 1280, frames: 120, fps: 24, seed: 1, refImageNames: ['a.png', 'b.png', 'c.png'] }) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    assert.equal(wf['8']?.class_type, 'MiniMaxH3ReferenceToVideo');
+    assert.ok(wf['8']?.inputs['ref_images.ref_image_2']);
+
+    const hitsAfterFirst = hits.length;
+    const second = await fetchComfyH3ObjectInfo({ baseUrl, fetcher: (u, init) => fetch(u, init) });
+    assert.equal(hits.length, hitsAfterFirst, 'second probe must hit TTL cache');
+    assert.ok(second.objectInfo);
+
+    clearComfyObjectInfoCacheForTests();
+    failAll = true;
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await assert.rejects(
+      () => generateLocalVideo({ baseUrl: `${baseUrl}/`, notes: 'engine=comfyui', model: 'local/minimax-h3-ref2va', prompt: 'hi', referenceImages: [png, png, png] }),
+      /object_info probe failed/i,
+    );
   });
 });
